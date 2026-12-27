@@ -47,6 +47,11 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 4px 0 12px; }
 .hint { font-size: 12px; color: var(--subtle); margin: 12px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+#log { height: 320px; overflow: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+#log details { border-bottom: 1px solid var(--line); padding: 2px 10px; }
+#log summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+#log pre { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font: inherit; }
+#logCard .check { margin: 0; }
 @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
 </style>
 </head>
@@ -79,6 +84,15 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
         <div><dt>Frame size</dt><dd id="size"></dd></div>
         <div><dt>Estimated strip current</dt><dd id="amps"></dd></div>
       </dl>
+    </section>
+    <section class="card" id="logCard" hidden>
+      <h2>Raw data</h2>
+      <div class="actions">
+        <button id="logPause" aria-pressed="false">Pause</button><button id="logClear">Clear</button>
+        <label class="check"><input id="logFrames" type="checkbox" checked>Show picture frames</label>
+      </div>
+      <div id="log" tabindex="0" aria-label="Messages from the TV, newest first"></div>
+      <p class="hint">Newest first, last 200 messages. Open one to see the full message and its pixel colours.</p>
     </section>
   </div>
   <div class="col">
@@ -184,13 +198,17 @@ $('strips').onpointermove = e => { if (e.buttons) pick(e); };
 
 // --- Frames from the TV ---
 const decoder = new OffscreenCanvas(LED_COUNT, 1).getContext('2d', { willReadFrequently: true });
-async function decode(base64) {
-  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+async function readPixels(bytes) {
   const bitmap = await createImageBitmap(new Blob([bytes]));
   decoder.drawImage(bitmap, 0, Math.floor(bitmap.height / 2), bitmap.width, 1, 0, 0, LED_COUNT, 1);
   bitmap.close();
   const d = decoder.getImageData(0, 0, LED_COUNT, 1).data;
-  tvRaw = each((_, i) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+  return each((_, i) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+}
+const toBytes = base64 => Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+async function decode(base64) {
+  const bytes = toBytes(base64);
+  tvRaw = await readPixels(bytes);
   frameBytes = bytes.length;
   frames.push(performance.now());
 }
@@ -198,7 +216,37 @@ let serverUp = false;
 const events = new EventSource('/events');
 events.onopen = () => { serverUp = true; };
 events.onerror = () => { serverUp = false; connected = []; };
-events.addEventListener('hello', e => { receiver = JSON.parse(e.data).receiver; });
+events.addEventListener('hello', e => { const hello = JSON.parse(e.data); receiver = hello.receiver; $('logCard').hidden = !hello.debug; });
+
+// --- Raw data log (server started with DEBUG=true) ---
+let logPaused = false;
+const pauseLog = on => { logPaused = on; $('logPause').textContent = on ? 'Resume' : 'Pause'; $('logPause').setAttribute('aria-pressed', on); };
+$('logPause').onclick = () => pauseLog(!logPaused);
+$('logClear').onclick = () => $('log').replaceChildren();
+events.addEventListener('log', e => {
+  const { time, from, kind, raw } = JSON.parse(e.data);
+  if (logPaused || (kind === 'image' && !$('logFrames').checked)) return;
+  const item = document.createElement('details');
+  const line = document.createElement('summary');
+  line.textContent = `${time}  ${from}  ${kind}  ${raw ? `${raw.length} chars  ${raw.slice(0, 200)}` : ''}`;
+  item.append(line);
+  item.ontoggle = async () => {
+    if (!item.open || item.children.length > 1) return;
+    pauseLog(true); // keep the opened message from scrolling away
+    const body = document.createElement('pre');
+    body.textContent = raw || 'No data';
+    item.append(body);
+    if (kind !== 'image') return;
+    let pixels;
+    try {
+      pixels = (await readPixels(toBytes(JSON.parse(raw).imagedata)))
+        .map((c, i) => `${String(i + 1).padStart(2)}: ${c.join(', ')}`).join('\n');
+    } catch { pixels = 'The picture could not be read.'; }
+    body.textContent = `Pixels (LED: R, G, B)\n${pixels}\n\nFull message\n${raw}`;
+  };
+  $('log').prepend(item);
+  while ($('log').children.length > 200) $('log').lastChild.remove();
+});
 events.addEventListener('status', e => { connected = JSON.parse(e.data).sources; });
 events.addEventListener('clear', () => { tvRaw = black(); });
 events.addEventListener('frame', e => decode(JSON.parse(e.data).image).catch(() => { $('tvLog').textContent = 'The TV sent a picture this browser could not read.'; }));

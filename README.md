@@ -16,4 +16,10 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
 - **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
 - Settings are kept in the browser. **Copy settings** gives them as JSON.
 
+To see the raw data coming from the TV, start it with debugging on:
+
+    DEBUG=true node panel/server.mjs
+
+Every message is then listed under **Raw data** in the panel and, shortened, in the terminal.
+
 Test: `node panel/test.mjs`

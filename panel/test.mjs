@@ -22,7 +22,7 @@ assert.deepEqual(toScreen([0, 0, 0, 255]), [255, 255, 255]);
 
 // Receiver: a fake TV streams in, the panel's event stream must carry it out
 const server = spawn(process.execPath, [fileURLToPath(new URL('server.mjs', import.meta.url))],
-  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091', DEBUG: 'true' }, stdio: ['ignore', 'pipe', 'inherit'] });
 const watchdog = setTimeout(() => { server.kill(); console.error('timed out'); process.exit(1); }, 10000);
 try {
   await new Promise(ready => {
@@ -54,6 +54,10 @@ try {
   await until(image);
   tv.write(frame(1, '{"command":"clear"}'));
   await until('event: clear');
+  assert.match(seen, /"kind":"connected"/);
+  assert.ok(seen.includes(JSON.stringify(message)), 'debug log carries the full raw message');
+  tv.write(frame(1, 'garbage'));
+  await until('"kind":"not JSON","raw":"garbage"');
 
   const page = net.connect(18090, '127.0.0.1');
   page.on('error', () => {});
