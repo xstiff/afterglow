@@ -35,6 +35,27 @@ export function ledPositions(layout) {
   return flat.map((_, i) => flat[(i + layout.offset) % n]);
 }
 
+export const cornerBefore = (side, clockwise) =>
+  Object.keys(FIRST_SIDE).find(corner => sideOrder({ corner, clockwise })[0] === side);
+
+// Guided setup: the stretches of strip between corners, in strip order. `start` is a corner,
+// or a side when the strip begins part way along it. That side then comes up again at the end.
+export function stretches(start, clockwise) {
+  if (start in FIRST_SIDE) return sideOrder({ corner: start, clockwise });
+  return [...sideOrder({ corner: cornerBefore(start, clockwise), clockwise }), start];
+}
+
+// ponytail: LEDs are spread evenly over a whole side, so a strip that covers only part of a
+// side is drawn stretched. Add a start and end position per side if that is ever needed.
+export function layoutFromStretches(start, clockwise, counts) {
+  const layout = { top: 0, right: 0, bottom: 0, left: 0, clockwise };
+  const sides = stretches(start, clockwise);
+  sides.forEach((side, i) => { layout[side] += counts[i] ?? 0; });
+  layout.corner = cornerBefore(sides[0], clockwise);
+  layout.offset = counts[4] ?? 0;
+  return layout;
+}
+
 const clamp = (v, lo = 0, hi = 255) => Math.min(hi, Math.max(lo, v));
 
 // raw: one [r,g,b] screen colour (0-255) per LED, in strip order.

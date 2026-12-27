@@ -4,7 +4,7 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mapColors, smooth, toScreen, ledPositions, sideOrder, DEFAULTS, LAYOUT } from './leds.mjs';
+import { mapColors, smooth, toScreen, ledPositions, sideOrder, stretches, layoutFromStretches, DEFAULTS, LAYOUT } from './leds.mjs';
 
 // Colour pipeline
 const plain = { ...DEFAULTS, brightness: 100, saturation: 100, gamma: 1, rgbw: false };
@@ -33,6 +33,13 @@ assert.ok(ledPositions(LAYOUT)[0].x < .01 && ledPositions(LAYOUT)[80].x > .99);
 assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[0], ledPositions(LAYOUT)[5]);
 assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[80], ledPositions(LAYOUT)[4]);
 assert.deepEqual(ledPositions({ ...LAYOUT, bottom: 0 }), []);
+
+// Guided setup: each counted stretch must land on its own side, for every start and direction
+for (const start of [...Object.keys(corners), 'top', 'right', 'bottom', 'left']) for (const clockwise of [true, false]) {
+  const sides = stretches(start, clockwise), counts = [7, 5, 9, 4, 3].slice(0, sides.length);
+  const p = ledPositions(layoutFromStretches(start, clockwise, counts));
+  assert.deepEqual(p.map(led => led.side), sides.flatMap((side, i) => Array(counts[i]).fill(side)), `${start} ${clockwise}`);
+}
 
 // Receiver: a fake TV streams in, the panel's event stream must carry it out
 const server = spawn(process.execPath, [fileURLToPath(new URL('server.mjs', import.meta.url))],

@@ -21,6 +21,7 @@ h2 { font-size: 14px; font-weight: 500; margin: 0 0 12px; }
 #sources { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 button, #sources label { font: 500 14px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 button:hover, #sources label:hover { border-color: var(--line2); }
+button:disabled { opacity: .4; cursor: default; }
 button.primary { background: var(--primary); border-color: var(--primary); }
 button.primary:hover { background: var(--hover); }
 #sources input { position: absolute; opacity: 0; }
@@ -52,6 +53,16 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
 #log summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #log pre { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font: inherit; }
 #logCard .check { margin: 0; }
+#tour { border-color: var(--line2); }
+#tour h2 { font-size: 20px; letter-spacing: -.2px; margin: 0 0 4px; outline: none; }
+#tour p { margin: 0 0 16px; color: var(--muted); max-width: 62ch; }
+#tour .hint { color: var(--subtle); margin: 0 0 4px; }
+#tourBody { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+#tourBody:empty { display: none; }
+#tourBody .where { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 480px; }
+#tourBody input { font: 600 20px/1 inherit; font-family: inherit; width: 90px; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; }
+#tour [aria-pressed=true] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.touring .card:not(.stage, #tour, #sendCard), .touring #sources { display: none; }
 .side { display: grid; grid-template-columns: 1fr auto 72px auto; gap: 6px; align-items: center; margin-bottom: 8px; }
 .side label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--chip); }
 .side button { width: 36px; padding: 8px 0; }
@@ -73,6 +84,13 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
     <section class="card stage">
       <canvas id="stage" role="img" aria-label="TV with simulated light from the LED strip around its edges"></canvas>
       <div id="empty" hidden></div>
+    </section>
+    <section class="card" id="tour" aria-labelledby="tourTitle" hidden>
+      <p class="hint" id="tourStep"></p>
+      <h2 id="tourTitle" tabindex="-1"></h2>
+      <p id="tourText"></p>
+      <div id="tourBody"></div>
+      <div class="actions"><button id="tourBack">Back</button><button id="tourNext" class="primary"></button><button id="tourClose" style="margin-left: auto">Close setup</button></div>
     </section>
     <section class="card">
       <h2>LED strip</h2>
@@ -103,13 +121,14 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
     </section>
   </div>
   <div class="col">
-    <section class="card">
+    <section class="card" id="sendCard">
       <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
       <label class="field">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
       <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
     </section>
     <section class="card">
       <h2>LEDs on each side</h2>
+      <button id="startTour" class="primary" style="width: 100%; margin-bottom: 12px">Start guided setup</button>
       <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is white: it should sit right at the corner.</p>
       <div id="sides"></div>
       <div class="row"><span>Total</span><output id="total"></output></div>
@@ -136,13 +155,14 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
   </div>
 </main>
 <script type="module">
-import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder } from '/leds.mjs';
+import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, stretches, layoutFromStretches, cornerBefore } from '/leds.mjs';
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
 let settings = load('settings', { ...DEFAULTS, ...LAYOUT });
 const view = load('view', { source: 'scene', tvIp: '192.168.10.129', wledIp: '192.168.10.141', led: 41 });
-const save = () => { localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
+let tour = null; // guided setup in progress; its layout is only stored when it is finished
+const save = () => { if (!tour) localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
 
 const BLACK = [0, 0, 0];
 let leds = ledPositions(settings);
@@ -401,16 +421,20 @@ $('point').onclick = () => tvSession(async (ws, ask) => {
 
 // --- Sending to the real strip. Always starts off, so opening the page never lights it. ---
 const MAX_SEND = 367;
-let sending = false, busy = false, lastSent = 0, sendFailed = false;
+let sending = false, busy = false, lastSent = 0, sendFailed = false, sentLength = 0;
 $('wledIp').value = view.wledIp;
 $('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(); };
 $('send').checked = false;
-$('send').onchange = () => { sending = $('send').checked; sendFailed = false; checkStrip(); };
+$('send').onchange = () => { sending = $('send').checked; sendFailed = false; sentLength = 0; checkStrip(); if (tour?.at === 0) showStep(false); };
 async function sendStrip(now) {
   if (!sending || busy || !out.length || out.length > MAX_SEND || now - lastSent < 30) return;
   busy = true; lastSent = now;
   try {
-    const r = await fetch(`/strip?ip=${encodeURIComponent(view.wledIp)}`, { method: 'POST', body: Uint8Array.from(out.flat(), v => Math.round(v)) });
+    // WLED keeps the last colour of LEDs missing from a shorter packet, so keep sending them as off.
+    sentLength = Math.max(sentLength, out.length);
+    const body = new Uint8Array(sentLength * 4);
+    body.set(out.flat().map(v => Math.round(v)));
+    const r = await fetch(`/strip?ip=${encodeURIComponent(view.wledIp)}`, { method: 'POST', body });
     sendFailed = !r.ok;
   } catch { sendFailed = true; }
   busy = false;
@@ -431,6 +455,171 @@ async function checkStrip() {
 }
 setInterval(checkStrip, 3000);
 checkStrip();
+
+// --- Guided setup ---
+const sum = list => list.reduce((a, b) => a + b, 0);
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const spaced = name => name.replace('-', ' ');
+const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
+const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
+const TEST_LEDS = 15; // lit before any side has been counted
+const tourSteps = () => ['connect', 'first', 'direction', ...stretches(tour.start, tour.clockwise).map((_, i) => i), 'corners', 'colours', 'walk'];
+
+function startTour() {
+  const { corner, clockwise, offset } = settings;
+  const side = sideOrder(settings)[0];
+  tour = {
+    at: 0, before: { ...settings }, clockwise,
+    start: offset ? side : corner,
+    counts: offset ? [settings[side] - offset, ...sideOrder(settings).slice(1).map(s => settings[s]), offset] : sideOrder(settings).map(s => settings[s]),
+    reached: -1, // last stretch the user has got to
+  };
+  document.body.classList.add('touring');
+  $('tour').hidden = false;
+  showStep();
+}
+function endTour(keep) {
+  if (!keep) settings = tour.before;
+  tour = null;
+  view.setupSeen = true;
+  document.body.classList.remove('touring');
+  $('tour').hidden = true;
+  $('corner').value = settings.corner;
+  $('clockwise').value = String(settings.clockwise);
+  activeSide = null;
+  layoutChanged();
+  save();
+  $('startTour').focus();
+}
+function applyTour() {
+  // Until the first side is counted, stand in some LEDs so the preview can show start and direction.
+  const counts = tour.reached < 0 ? [TEST_LEDS] : tour.counts.slice(0, tour.reached + 1);
+  Object.assign(settings, layoutFromStretches(tour.start, tour.clockwise, counts));
+  layoutChanged();
+}
+// A new start or direction changes which side comes when, so the counts move with their sides.
+function setPath(start, clockwise) {
+  const bySide = {};
+  stretches(tour.start, tour.clockwise).forEach((s, i) => { bySide[s] = (bySide[s] ?? 0) + tour.counts[i]; });
+  tour.start = start;
+  tour.clockwise = clockwise;
+  const sides = stretches(start, clockwise);
+  tour.counts = sides.map(s => bySide[s]);
+  if (sides.length === 5) { tour.counts[4] = Math.floor(bySide[start] / 2); tour.counts[0] -= tour.counts[4]; }
+  tour.reached = -1;
+  showStep(false);
+}
+function setCount(i, n) {
+  tour.counts[i] = Math.max(0, Math.min(MAX_PER_SIDE, Math.round(n) || 0));
+  applyTour();
+}
+function button(text, action, pressed) {
+  const b = Object.assign(document.createElement('button'), { textContent: text, onclick: action });
+  if (pressed !== undefined) b.setAttribute('aria-pressed', pressed);
+  return b;
+}
+function goTo(step) { tour.at = tourSteps().indexOf(step); showStep(); }
+
+function showStep(focus = true) {
+  const steps = tourSteps(), step = steps[tour.at], body = $('tourBody');
+  const sides = stretches(tour.start, tour.clockwise);
+  let title, text, next = 'Next';
+  body.replaceChildren();
+  if (typeof step === 'number' && step > tour.reached) {
+    tour.reached = step;
+    // Opposite sides usually match, so start from that number.
+    if (!tour.counts[step]) tour.counts[step] = (step === 2 || step === 3 ? tour.counts[step - 2] : 0) || 10;
+  }
+  if (step === 'connect') {
+    title = 'Connect the strip';
+    text = 'Turn on Send to strip. The first five LEDs on your strip should blink. Without the strip you can still go through the setup in the preview.';
+    if (!sending) body.append(button('Turn on Send to strip', () => { $('send').click(); showStep(false); }));
+    next = sending ? 'They blink, next' : 'Continue in the preview';
+  } else if (step === 'first') {
+    title = 'Where is the white LED?';
+    text = 'Only the first LED is lit. Look at the TV from the front and choose where it is.';
+    const grid = Object.assign(document.createElement('div'), { className: 'where' });
+    for (const place of ['top-left', 'top', 'top-right', 'left', null, 'right', 'bottom-left', 'bottom', 'bottom-right']) {
+      grid.append(!place ? document.createElement('span')
+        : button(CORNERS.includes(place) ? sideName(spaced(place)) : `Along the ${place}`, () => setPath(place, tour.clockwise), tour.start === place));
+    }
+    body.append(grid);
+  } else if (step === 'direction') {
+    title = 'Which way does the light run?';
+    text = 'A white light runs along the first LEDs. Choose the way it moves on the TV. The preview should match.';
+    for (const clockwise of [false, true]) {
+      const side = stretches(tour.start, clockwise)[0];
+      body.append(button(`Along the ${side}, going ${heading(side, clockwise)}`, () => setPath(tour.start, clockwise), tour.clockwise === clockwise));
+    }
+  } else if (typeof step === 'number') {
+    const side = sides[step], closing = step === 4;
+    title = closing ? `Rest of the ${side}` : `${sideName(side)} side`;
+    text = closing
+      ? 'Change the number until the white LED is the very last one on your strip.'
+      : `Change the number until the white LED sits exactly at the ${spaced(endCorner(side, tour.clockwise))} corner. If it has gone round the corner, lower it.`;
+    const input = Object.assign(document.createElement('input'), { type: 'number', min: 0, max: MAX_PER_SIDE, value: tour.counts[step], ariaLabel: `LEDs on the ${side}` });
+    input.oninput = () => setCount(step, Number(input.value));
+    const by = n => { const b = button(n > 0 ? `+${n}` : `−${-n}`, () => { setCount(step, tour.counts[step] + n); input.value = tour.counts[step]; }); b.ariaLabel = `${Math.abs(n)} ${n > 0 ? 'more' : 'fewer'}`; return b; };
+    body.append(by(-10), by(-1), input, by(1), by(10));
+    if (!closing) body.append(button('The strip ends on this side', () => { tour.counts.fill(0, step + 1); tour.reached = sides.length - 1; goTo('corners'); }));
+    next = closing ? 'It is the last LED, next' : 'It is at the corner, next';
+  } else if (step === 'corners') {
+    title = 'Double check: corners';
+    text = 'The LEDs on both sides of every corner are white. Each pair should sit right at its corner. If one is off, fix the first wrong side, because it moves all the ones after it.';
+    sides.forEach((side, i) => { if (tour.counts[i]) body.append(button(i === 4 ? `Fix rest of ${side}` : `Fix ${side}`, () => goTo(i))); });
+    next = 'All corners line up';
+  } else if (step === 'colours') {
+    title = 'Double check: sides';
+    text = 'Each side should be one solid colour, the same as in the preview: bottom red, right green, top blue, left yellow. If the sides are right but the colours are not, change the colour order in WLED under LED settings.';
+    body.append(button('Sides are mixed up', () => goTo('first')));
+    next = 'Sides and colours match';
+  } else {
+    title = 'Double check: all the way round';
+    text = `The light should travel around the TV exactly as in the preview, without jumps. Your strip has ${sum(tour.counts)} LEDs: ${['bottom', 'right', 'top', 'left'].map(s => `${s} ${settings[s]}`).join(', ')}.`;
+    body.append(button('It does not match', () => goTo('first')));
+    next = 'It matches, save';
+  }
+  $('tourStep').textContent = `Step ${tour.at + 1} of ${steps.length}`;
+  $('tourTitle').textContent = title;
+  $('tourText').textContent = text;
+  $('tourNext').textContent = next;
+  $('tourBack').disabled = tour.at === 0;
+  applyTour();
+  if (focus) $('tourTitle').focus({ preventScroll: true });
+}
+$('startTour').onclick = startTour;
+$('tourClose').onclick = () => endTour(false);
+$('tourBack').onclick = () => { tour.at--; showStep(); };
+$('tourNext').onclick = () => {
+  if (tour.at < tourSteps().length - 1) { tour.at++; return showStep(); }
+  $('sources').querySelector('[value=scene]').click();
+  endTour(true);
+};
+
+// What the strip shows at each step, by position along the strip rather than by layout.
+function tourLight(t) {
+  const step = tourSteps()[tour.at], level = settings.brightness / 100;
+  const light = Array.from({ length: Math.max(leds.length, TEST_LEDS) }, () => [0, 0, 0, 0]);
+  const white = (i, by = 1) => { if (light[i]) light[i] = [0, 0, 0, 255 * level * by]; };
+  const sides = stretches(tour.start, tour.clockwise);
+  const from = i => sum(tour.counts.slice(0, i));
+  const run = (length, speed) => { const head = Math.floor(t * speed) % length; for (let k = 0; k < 4; k++) if (head >= k) white(head - k, .3 ** k); };
+  const paint = (i, by) => { for (let k = from(i); k < from(i) + tour.counts[i]; k++) if (light[k]) light[k] = [...SIDE_COLORS[sides[i]].map(v => v * level * by), 0]; };
+
+  if (step === 'connect') { if (t % 1 < .5) for (let i = 0; i < 5; i++) white(i); }
+  else if (step === 'first') white(0);
+  else if (step === 'direction') run(TEST_LEDS, 8);
+  else if (typeof step === 'number') { paint(step, 1); if (tour.counts[step]) white(from(step) + tour.counts[step] - 1); }
+  else if (step === 'colours') sides.forEach((_, i) => paint(i, 1));
+  else if (step === 'corners') sides.forEach((_, i) => {
+    if (!tour.counts[i]) return;
+    // A strip that starts part way along a side has no corner at its two ends.
+    if (sides.length === 4 || i > 0) white(from(i));
+    if (i < 4) white(from(i) + tour.counts[i] - 1);
+  });
+  else run(Math.max(1, leds.length), 25);
+  return light;
+}
 
 // --- Drawing ---
 function fit(canvas) {
@@ -503,7 +692,7 @@ function drawStage(lit) {
     g.fillStyle = '#010102'; g.font = '600 12px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('1', mx, my + .5);
   }
-  if (view.source === 'layout') {
+  if (tour || view.source === 'layout') {
     g.fillStyle = '#d0d6e0'; g.font = '13px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const spot = { top: [.5, .1], bottom: [.5, .9], left: [.1, .5], right: [.9, .5] };
     for (const [side, [sx, sy]] of Object.entries(spot)) g.fillText(settings[side], x + sx * tvW, y + sy * tvH);
@@ -548,14 +737,18 @@ function drawReadouts(now) {
   setText('ledOut', leds.length ? `${view.led} of ${leds.length}, ${leds[view.led - 1].side}` : 'No LEDs');
   setText('rawValue', raw[view.led - 1]?.map(Math.round).join(', ') ?? '–');
   setText('outValue', out[view.led - 1]?.map(Math.round).join(', ') ?? '–');
-  const waiting = view.source === 'tv' && !live;
+  const waiting = !tour && view.source === 'tv' && !live;
   $('empty').hidden = !waiting;
   if (waiting) setText('empty', connected.length ? 'The TV is connected but is not sending frames.' : `Waiting for the TV to connect to ${receiver || 'this panel'}.`);
 }
 
 let last = performance.now();
 function tick(now) {
-  if (!frozen || !out) {
+  if (tour) {
+    sample = () => BLACK;
+    raw = leds.map(() => BLACK);
+    out = tourLight(now / 1000);
+  } else if (!frozen || !out) {
     sample = sources[view.source][1](now / 1000);
     raw = leds.map(p => sample(p.x, p.y));
     let target = mapColors(raw, settings);
@@ -570,7 +763,7 @@ function tick(now) {
   }
   last = now;
   sendStrip(now);
-  const lit = out.map(toScreen);
+  const lit = out.slice(0, leds.length).map(toScreen);
   drawStage(lit);
   drawStrips(lit);
   drawReadouts(now);
@@ -578,6 +771,7 @@ function tick(now) {
 }
 if (!sources[view.source]) view.source = 'scene';
 layoutChanged();
+if (!view.setupSeen) startTour();
 requestAnimationFrame(tick);
 </script>
 </body>
