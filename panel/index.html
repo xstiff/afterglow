@@ -52,6 +52,15 @@ canvas { display: block; width: 100%; }
 #gapFields input, #tourBody #gapFields input { width: 100%; font: inherit; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; }
 #stripFields { width: 100%; max-width: 480px; }
 #stripFields input, #tourBody #stripFields input { width: 100%; font: inherit; text-align: left; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+#wifiSetup summary { cursor: pointer; margin-bottom: 12px; }
+#networkList { display: grid; gap: 6px; margin-bottom: 12px; }
+#networkList button { text-align: left; }
+#networkList [aria-pressed=true] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+/* Before the board is on Wi-Fi, nothing else is shown. */
+.need-wifi :is(#status, #sources, #wifiSetup summary), .need-wifi .card:not(#wifiCard), .need-wifi .col:first-child { display: none; }
+.need-wifi main { grid-template-columns: minmax(0, 480px); justify-content: center; }
+.need-wifi #wifiCard h2 { font-size: 20px; }
+.need-wifi #wifiLog { font-size: 14px; color: var(--muted); }
 #strips { height: 132px; cursor: crosshair; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; }
 dt { font-size: 12px; color: var(--subtle); }
@@ -158,12 +167,12 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
       <h2>Wi-Fi</h2>
       <p class="hint" id="wifiLog" role="status" style="margin: 0 0 12px"></p>
       <details id="wifiSetup">
-        <summary style="cursor: pointer; margin-bottom: 12px">Change network</summary>
+        <summary>Change network</summary>
+        <div id="networkList" role="group" aria-label="Networks nearby"></div>
         <form id="wifiForm">
-          <label class="field">Network name<input id="wifiName" type="text" list="networks" maxlength="32" required autocomplete="off" style="margin: 0"></label>
-          <datalist id="networks"></datalist>
+          <label class="field">Network name<input id="wifiName" type="text" maxlength="32" required autocomplete="off" autocapitalize="off" spellcheck="false" style="margin: 0"></label>
           <label class="field">Password<input id="wifiPassword" type="password" maxlength="63" autocomplete="off" style="margin: 0"></label>
-          <div class="actions"><button class="primary">Connect</button><button type="button" id="wifiScan">Find networks</button></div>
+          <div class="actions"><button class="primary" id="wifiConnect">Connect</button><button type="button" id="wifiScan">Search again</button></div>
         </form>
       </details>
     </section>
@@ -227,7 +236,7 @@ import { DEFAULTS, LAYOUT, HARDWARE, STRIPS, ORDERS, limitPower, MAX_PER_SIDE, m
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
 // Answers only when this page is served by the ESP32; otherwise it runs from panel/server.mjs.
-const getJson = async path => { try { const r = await fetch(path); return r.ok ? await r.json() : null; } catch { return null; } };
+const getJson = async path => { try { const r = await fetch(path, { signal: AbortSignal.timeout(8000) }); return r.ok ? await r.json() : null; } catch { return null; } };
 let board = await getJson('/api/info');
 const onBoard = board !== null;
 document.body.classList.toggle('on-board', onBoard);
@@ -644,30 +653,57 @@ async function pollFrame() {
   } catch { edges = null; }
   setTimeout(pollFrame, wait);
 }
+let wifiTried = 0; // when the user last pressed Connect
 function showWifi() {
-  const w = board.wifi;
-  setText('wifiLog', w.online ? `Connected to ${w.name}. This panel is at http://${w.address}${w.setupNetwork ? ' once your phone or computer is back on that network too' : ''}. Signal ${w.signal ?? '–'}%.`
-    : w.name ? `Trying to connect to ${w.name}. If this takes longer than a minute, check the password.` : 'Not connected yet. Choose your home Wi-Fi so the TV can reach Afterglow.');
-  $('wifiLog').style.color = w.online ? '#4cc26a' : '';
+  const w = board.wifi, gated = document.body.classList.contains('need-wifi');
+  if (gated && w.online) {
+    document.body.classList.remove('need-wifi');
+    $('wifiSetup').open = false;
+    if (!Object.keys(stored).length) startTour();
+  }
+  const why = { password: `${w.name} did not accept the password. Enter it again.`, missing: `${w.name} was not found. Afterglow needs a 2.4 GHz network.`, other: `Could not connect to ${w.name}. Trying again.` }[w.problem];
+  const trying = wifiTried && !why;
+  let text = 'Connect Afterglow to your home Wi-Fi to begin. Choose your network and enter its password.', tone = '';
+  if (w.online) {
+    text = `Connected to ${w.name}. ${w.setupNetwork ? `You can carry on here. Later, open http://${w.address} from your home network.` : `This panel is at http://${w.address}.`} Signal ${w.signal ?? '–'}%.`;
+    tone = '#4cc26a';
+  } else if (why) { text = why; tone = '#ff7b72'; }
+  else if (trying || w.name) text = `Connecting to ${w.name || $('wifiName').value}… If this page stops, join the Wi-Fi network ${w.setupName} again.`;
+  setText('wifiLog', text);
+  $('wifiLog').style.color = tone;
+  $('wifiConnect').disabled = Boolean(trying && !w.online && performance.now() - wifiTried < 20000);
 }
-$('wifiScan').onclick = async () => {
+async function findNetworks() {
+  $('wifiScan').disabled = true;
   $('wifiScan').textContent = 'Searching…';
   const names = await getJson('/api/networks') ?? [];
-  $('networks').replaceChildren(...names.map(value => Object.assign(document.createElement('option'), { value })));
-  $('wifiScan').textContent = names.length ? `${names.length} found` : 'None found, try again';
-};
+  $('networkList').replaceChildren(...names.map(name => button(name, () => {
+    $('wifiName').value = name;
+    for (const b of $('networkList').children) b.setAttribute('aria-pressed', b.textContent === name);
+    $('wifiPassword').focus();
+  }, false)));
+  $('wifiScan').disabled = false;
+  $('wifiScan').textContent = names.length ? 'Search again' : 'None found, search again';
+}
+$('wifiScan').onclick = findNetworks;
+$('wifiSetup').ontoggle = () => { if ($('wifiSetup').open && !$('networkList').children.length) findNetworks(); };
 $('wifiForm').onsubmit = async e => {
   e.preventDefault();
+  $('wifiConnect').disabled = true;
   let problem = '';
   try {
     const r = await fetch('/api/wifi', { method: 'POST', body: JSON.stringify({ name: $('wifiName').value, password: $('wifiPassword').value }) });
     if (!r.ok) problem = await r.text();
   } catch { problem = 'Afterglow did not answer. Try again.'; }
+  if (problem) { $('wifiConnect').disabled = false; return setText('wifiLog', problem); }
   $('wifiPassword').value = '';
-  setText('wifiLog', problem || 'Connecting. The setup network may drop for a moment.');
+  wifiTried = performance.now();
+  board.wifi = { ...board.wifi, name: $('wifiName').value, online: false, problem: '' };
+  showWifi();
 };
 if (onBoard) {
   serverUp = true;
+  document.body.classList.toggle('need-wifi', !board.wifi.online);
   $('wifiSetup').open = !board.wifi.online;
   pollBoard();
   pollFrame();
@@ -1147,7 +1183,7 @@ function tick(now) {
 }
 if (!sources[view.source]) view.source = 'scene';
 layoutChanged();
-// On the board, Wi-Fi comes first and the setup opens once that works.
+// On the board, Wi-Fi comes first. showWifi opens the setup once that works.
 if (onBoard ? board.wifi.online && !Object.keys(stored).length : !view.setupSeen) startTour();
 requestAnimationFrame(tick);
 </script>

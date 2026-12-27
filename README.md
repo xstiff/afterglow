@@ -48,7 +48,7 @@ works out the LED colours, drives the strip, and hosts the panel. It needs ESP-I
     idf.py -p <port> flash
 
 First start: join the Wi-Fi network `Afterglow-XXXX` with the password `afterglow`, open http://192.168.4.1 and choose your
-home network under **Wi-Fi**. The setup network comes back whenever the home network cannot be reached for 30 seconds.
+home network. Nothing else is shown until that works; then the guided setup starts. The setup network comes back whenever the home network cannot be reached for 30 seconds.
 Anyone on your home network can open the panel; there is no login.
 
 - `afterglow.h` is the colour calculation. `node firmware/test.mjs` checks that it gives the same result as the panel.

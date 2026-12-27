@@ -284,6 +284,7 @@ static void receiveFrames(void*) {
 
 static esp_netif_t *station, *accessPoint;
 static std::atomic<bool> online{false}, apOn{false};
+static std::atomic<const char*> wifiProblem{""};  // why the last try failed: "password", "missing" or "other"
 static char apName[32];
 
 static void setAccessPoint(bool on) {
@@ -305,9 +306,19 @@ static void onNetwork(void*, esp_event_base_t base, int32_t id, void* data) {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
     if (online) ESP_LOGW(TAG, "Wi-Fi lost");
     online = false;
+    switch (static_cast<wifi_event_sta_disconnected_t*>(data)->reason) {
+      case WIFI_REASON_ASSOC_LEAVE: break;  // we left on purpose, to change networks
+      case WIFI_REASON_AUTH_FAIL:
+      case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+      case WIFI_REASON_HANDSHAKE_TIMEOUT:
+      case WIFI_REASON_MIC_FAILURE: wifiProblem = "password"; break;
+      case WIFI_REASON_NO_AP_FOUND: wifiProblem = "missing"; break;
+      default: wifiProblem = "other";
+    }
   }
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     online = true;
+    wifiProblem = "";
     ESP_LOGI(TAG, "online, open http://" IPSTR, IP2STR(&static_cast<ip_event_got_ip_t*>(data)->ip_info.ip));
   }
 }
@@ -343,7 +354,9 @@ static void startWifi() {
     vTaskDelay(pdMS_TO_TICKS(1000));
     if (online) {
       offline = 0;
-      // Left on a while, so the phone used for setup can still read the new address.
+      // Left on while a phone still uses it, and long enough for one to rejoin after a drop.
+      wifi_sta_list_t phones = {};
+      if (apOn && esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num) connected = 0;
       if (apOn && ++connected > 120) setAccessPoint(false);
       continue;
     }
@@ -441,6 +454,8 @@ static esp_err_t getInfo(httpd_req_t* r) {
   cJSON_AddStringToObject(w, "name", std::string(reinterpret_cast<char*>(sta.sta.ssid), strnlen(reinterpret_cast<char*>(sta.sta.ssid), 32)).c_str());
   cJSON_AddBoolToObject(w, "online", online);
   cJSON_AddBoolToObject(w, "setupNetwork", apOn);
+  cJSON_AddStringToObject(w, "setupName", apName);
+  cJSON_AddStringToObject(w, "problem", wifiProblem.load());
   if (online) {
     esp_netif_ip_info_t ip;
     char address[16] = "";
@@ -536,6 +551,7 @@ static esp_err_t postWifi(httpd_req_t* r) {
   done(r);
   vTaskDelay(pdMS_TO_TICKS(300));  // let the answer out before the radio changes channel
   esp_wifi_disconnect();
+  wifiProblem = "";
   if (esp_wifi_set_config(WIFI_IF_STA, &sta) == ESP_OK) esp_wifi_connect();
   return ESP_OK;
 }
