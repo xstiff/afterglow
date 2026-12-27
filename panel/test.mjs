@@ -3,22 +3,34 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mapColors, smooth, toScreen, DEFAULTS } from './leds.mjs';
+import { mapColors, smooth, toScreen, ledPositions, sideOrder, DEFAULTS, LAYOUT } from './leds.mjs';
 
 // Colour pipeline
 const plain = { ...DEFAULTS, brightness: 100, saturation: 100, gamma: 1, rgbw: false };
 const raw = Array.from({ length: 81 }, (_, i) => [i, 0, 0]);
 const reds = s => mapColors(raw, { ...plain, ...s }).map(c => Math.round(c[0]));
 assert.deepEqual(reds({}), raw.map(c => c[0]));
-assert.equal(reds({ reverse: true })[0], 80);
-assert.equal(reds({ offset: 5 })[5], 0);
-assert.equal(reds({ offset: -5 })[0], 5);
 assert.deepEqual(reds({ group: 3 }).slice(0, 4), [1, 1, 1, 4]);
 assert.equal(reds({ blackLevel: 10 })[10], 0);
 assert.deepEqual(mapColors([[200, 150, 100]], { ...plain, rgbw: true })[0].map(Math.round), [100, 50, 0, 100]);
 assert.equal(smooth([[0, 0, 0, 0]], [[100, 0, 0, 0]], 100, 0)[0][0], 100);
 assert.ok(Math.abs(smooth([[0, 0, 0, 0]], [[100, 0, 0, 0]], 100, 100)[0][0] - 63.2) < 0.1);
 assert.deepEqual(toScreen([0, 0, 0, 255]), [255, 255, 255]);
+
+// Layout: consecutive LEDs must be neighbours all the way round, from the chosen corner
+assert.deepEqual(sideOrder(LAYOUT), ['bottom', 'right', 'top', 'left']);
+const corners = { 'top-left': [0, 0], 'top-right': [1, 0], 'bottom-right': [1, 1], 'bottom-left': [0, 1] };
+for (const [corner, [cx, cy]] of Object.entries(corners)) for (const clockwise of [true, false]) {
+  const p = ledPositions({ top: 40, right: 20, bottom: 40, left: 20, corner, clockwise, offset: 0 });
+  assert.equal(p.length, 120);
+  assert.ok(Math.hypot(p[0].x - cx, p[0].y - cy) < .03, `${corner} starts at its corner`);
+  p.forEach((a, i) => { const b = p[(i + 1) % 120]; assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < .06, `${corner} ${clockwise} ${i}`); });
+  const cross = (p[0].x - .5) * (p[5].y - .5) - (p[0].y - .5) * (p[5].x - .5);
+  assert.equal(cross > 0, clockwise); // y points down, so positive is clockwise
+}
+assert.ok(ledPositions(LAYOUT)[0].x < .01 && ledPositions(LAYOUT)[80].x > .99);
+assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[5], ledPositions(LAYOUT)[0]);
+assert.deepEqual(ledPositions({ ...LAYOUT, bottom: 0 }), []);
 
 // Receiver: a fake TV streams in, the panel's event stream must carry it out
 const server = spawn(process.execPath, [fileURLToPath(new URL('server.mjs', import.meta.url))],
@@ -64,7 +76,9 @@ try {
   const answer = new Promise(r => { page.once('data', () => r('accepted')); page.once('close', () => r('refused')); });
   page.write(handshake('Origin: http://evil.example\r\n'));
   assert.equal(await answer, 'refused');
-  tv.destroy();
+  seen = '';
+  tv.end(); // drops without a WebSocket close, like a TV being switched off
+  await until('"sources":[]');
   console.log('ok');
 } finally { clearTimeout(watchdog); server.kill(); }
 process.exit(0);

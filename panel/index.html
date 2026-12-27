@@ -52,6 +52,13 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
 #log summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #log pre { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font: inherit; }
 #logCard .check { margin: 0; }
+.side { display: grid; grid-template-columns: 1fr auto 72px auto; gap: 6px; align-items: center; margin-bottom: 8px; }
+.side label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--chip); }
+.side button { width: 36px; padding: 8px 0; }
+.side input, select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 100%; }
+.side input { text-align: center; appearance: textfield; font-variant-numeric: tabular-nums; }
+.side input::-webkit-inner-spin-button { appearance: none; }
+.field { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
 </style>
 </head>
@@ -64,15 +71,15 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
 <main>
   <div class="col">
     <section class="card stage">
-      <canvas id="stage" role="img" aria-label="TV with simulated light from the LED strip along its bottom edge"></canvas>
+      <canvas id="stage" role="img" aria-label="TV with simulated light from the LED strip around its edges"></canvas>
       <div id="empty" hidden></div>
     </section>
     <section class="card">
       <h2>LED strip</h2>
-      <canvas id="strips" role="img" aria-label="Colours from the TV compared with colours sent to each LED"></canvas>
-      <div class="row" style="margin: 12px 0 0"><label for="led">Selected LED</label><output id="ledOut"></output><input id="led" type="range" min="1" max="81" value="41"></div>
+      <canvas id="strips" role="img" aria-label="Screen colours compared with colours sent to each LED"></canvas>
+      <div class="row" style="margin: 12px 0 0"><label for="led">Selected LED</label><output id="ledOut"></output><input id="led" type="range" min="1"></div>
       <dl style="margin-top: 8px">
-        <div><dt>From TV (RGB)</dt><dd id="rawValue"></dd></div>
+        <div><dt>Screen (RGB)</dt><dd id="rawValue"></dd></div>
         <div><dt>To LED (RGBW)</dt><dd id="outValue"></dd></div>
       </dl>
     </section>
@@ -97,6 +104,17 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
   </div>
   <div class="col">
     <section class="card">
+      <h2>LEDs on each side</h2>
+      <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is white: it should sit right at the corner.</p>
+      <div id="sides"></div>
+      <div class="row"><span>Total</span><output id="total"></output></div>
+      <label class="field">First LED, seen from the front<select id="corner">
+        <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
+        <option value="top-left">Top left</option><option value="top-right">Top right</option></select></label>
+      <label class="field">Direction<select id="clockwise"><option value="false">Counterclockwise</option><option value="true">Clockwise</option></select></label>
+      <div class="row"><label for="offset">Shift start</label><output id="offsetOut"></output><input id="offset" type="range" min="-60" max="60"></div>
+    </section>
+    <section class="card">
       <h2>Adjust</h2>
       <div id="controls"></div>
       <div class="actions"><button id="freeze" aria-pressed="false">Freeze</button><button id="reset">Reset</button><button id="copy">Copy settings</button></div>
@@ -111,34 +129,45 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
   </div>
 </main>
 <script type="module">
-import { LED_COUNT, DEFAULTS, mapColors, smooth, toScreen } from '/leds.mjs';
+import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder } from '/leds.mjs';
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
-let settings = load('settings', DEFAULTS);
+let settings = load('settings', { ...DEFAULTS, ...LAYOUT });
 const view = load('view', { source: 'scene', tvIp: '192.168.10.129', led: 41 });
 const save = () => { localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
 
-const black = () => Array.from({ length: LED_COUNT }, () => [0, 0, 0]);
-let tvRaw = black(), raw = black(), out = null, frozen = false;
+const BLACK = [0, 0, 0];
+let leds = ledPositions(settings);
+let picture = null; // last frame from the TV: { w, h, data }
+let raw = [], out = null, sample = () => BLACK, frozen = false;
 let receiver = '', connected = [], frames = [], frameBytes = 0;
 
 // --- Colour sources ---
 const hue = h => [0, 8, 4].map(n => { const k = (n + h * 12) % 12; return 255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); });
-const each = fn => Array.from({ length: LED_COUNT }, (_, i) => fn(i / (LED_COUNT - 1), i));
+const SIDE_COLORS = { bottom: [255, 60, 40], right: [40, 220, 90], top: [60, 110, 255], left: [255, 190, 30] };
+let activeSide = null; // side being edited, others are dimmed
+// Each source gives the colour at x, y (0-1) of the screen at time t.
 const sources = {
-  tv: ['TV', () => tvRaw],
-  scene: ['Moving scene', t => each(x => {
+  tv: ['TV', () => (x, y) => {
+    if (!picture) return BLACK;
+    const { w, h, data } = picture;
+    const at = 4 * (Math.min(h - 1, Math.floor(y * h)) * w + Math.min(w - 1, Math.floor(x * w)));
+    return [data[at], data[at + 1], data[at + 2]];
+  }],
+  scene: ['Moving scene', t => (x, y) => {
     const c = [6, 8, 14];
-    [[.2, .11, [255, 120, 30]], [.55, .07, [30, 110, 255]], [.8, .17, [220, 30, 140]]].forEach(([at, speed, rgb], i) => {
-      const glow = Math.exp(-(((x - at - .18 * Math.sin(t * speed * 6 + i * 2)) / .13) ** 2));
+    [[.2, .8, .11, [255, 120, 30]], [.55, .3, .07, [30, 110, 255]], [.8, .75, .17, [220, 30, 140]]].forEach(([cx, cy, speed, rgb], i) => {
+      const dx = x - cx - .18 * Math.sin(t * speed * 6 + i * 2), dy = y - cy - .2 * Math.cos(t * speed * 5 + i);
+      const glow = Math.exp(-(dx * dx + dy * dy) / .06);
       rgb.forEach((v, k) => { c[k] = Math.min(255, c[k] + v * glow); });
     });
     return c;
-  })],
-  rainbow: ['Rainbow', t => each(x => hue((x + t * .05) % 1))],
-  white: ['White', () => each(() => [255, 255, 255])],
-  finder: ['LED finder', black],
+  }],
+  rainbow: ['Rainbow', t => (x, y) => hue((x * .6 + y * .4 + t * .05) % 1)],
+  white: ['White', () => () => [255, 255, 255]],
+  finder: ['LED finder', () => () => BLACK],
+  layout: ['Side check', () => () => BLACK],
 };
 for (const [id, [name]] of Object.entries(sources)) {
   const label = document.createElement('label');
@@ -154,7 +183,7 @@ const sliders = [
   ['gamma', 'Gamma', 1, 3, .05, ''], ['smoothing', 'Smoothing', 0, 1000, 10, ' ms'],
   ['blackLevel', 'Black cutoff', 0, 64, 1, ''], ['red', 'Red level', 0, 100, 1, '%'],
   ['green', 'Green level', 0, 100, 1, '%'], ['blue', 'Blue level', 0, 100, 1, '%'],
-  ['group', 'LEDs per zone', 1, 9, 1, ''], ['offset', 'Shift', -40, 40, 1, ' LEDs'],
+  ['group', 'LEDs per zone', 1, 9, 1, ''],
 ];
 const refresh = [];
 for (const [key, name, min, max, step, unit] of sliders) {
@@ -168,7 +197,7 @@ for (const [key, name, min, max, step, unit] of sliders) {
   $('controls').append(row);
   refresh.push(show);
 }
-for (const [key, name] of [['reverse', 'Reverse direction'], ['rgbw', 'Use the white LED (RGBW)']]) {
+for (const [key, name] of [['rgbw', 'Use the white LED (RGBW)']]) {
   const label = Object.assign(document.createElement('label'), { className: 'check' });
   const input = Object.assign(document.createElement('input'), { type: 'checkbox' });
   input.onchange = () => { settings[key] = input.checked; save(); };
@@ -177,7 +206,7 @@ for (const [key, name] of [['reverse', 'Reverse direction'], ['rgbw', 'Use the w
   refresh.push(() => { input.checked = settings[key]; });
 }
 refresh.forEach(f => f());
-$('reset').onclick = () => { settings = { ...DEFAULTS }; refresh.forEach(f => f()); save(); };
+$('reset').onclick = () => { settings = { ...settings, ...DEFAULTS }; refresh.forEach(f => f()); save(); };
 $('freeze').onclick = () => { frozen = !frozen; $('freeze').textContent = frozen ? 'Resume' : 'Freeze'; $('freeze').setAttribute('aria-pressed', frozen); };
 $('copy').onclick = async () => {
   let done = 'Copied';
@@ -185,11 +214,53 @@ $('copy').onclick = async () => {
   $('copy').textContent = done;
   setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 1500);
 };
-$('led').value = view.led;
+// --- Layout ---
+const sideName = side => side[0].toUpperCase() + side.slice(1);
+function layoutChanged(side) {
+  leds = ledPositions(settings);
+  out = null; // the LED count may differ, so do not smooth from old values
+  view.led = Math.max(1, Math.min(leds.length, view.led));
+  $('led').max = Math.max(1, leds.length);
+  $('led').value = view.led;
+  $('total').textContent = `${leds.length} LEDs`;
+  $('offsetOut').textContent = `${settings.offset} LEDs`;
+  for (const s of Object.keys(SIDE_COLORS)) if (document.activeElement !== $(`n-${s}`)) $(`n-${s}`).value = settings[s];
+  sideOrder(settings).forEach((s, i) => { $(`n-${s}`).parentElement.style.order = i; });
+  if (side !== undefined) {
+    activeSide = side;
+    if (view.source !== 'layout') $('sources').querySelector('[value=layout]').click();
+    save();
+  }
+}
+$('sides').style.display = 'grid';
+for (const [side, color] of Object.entries(SIDE_COLORS)) {
+  const row = Object.assign(document.createElement('div'), { className: 'side' });
+  row.style.setProperty('--chip', `rgb(${color.join(' ')})`);
+  const set = n => { settings[side] = Math.max(0, Math.min(MAX_PER_SIDE, Math.round(n) || 0)); layoutChanged(side); };
+  const label = Object.assign(document.createElement('label'), { textContent: sideName(side), htmlFor: `n-${side}` });
+  const input = Object.assign(document.createElement('input'), { type: 'number', id: `n-${side}`, min: 0, max: MAX_PER_SIDE });
+  input.oninput = () => set(Number(input.value));
+  input.onblur = () => { input.value = settings[side]; };
+  input.onfocus = () => layoutChanged(side);
+  const step = (text, name, by) => {
+    const b = Object.assign(document.createElement('button'), { textContent: text, ariaLabel: `${name} on ${side}` });
+    b.onclick = () => set(settings[side] + by);
+    return b;
+  };
+  row.append(label, step('−', 'One LED fewer', -1), input, step('+', 'One LED more', 1));
+  $('sides').append(row);
+}
+$('corner').value = settings.corner;
+$('clockwise').value = String(settings.clockwise);
+$('offset').value = settings.offset;
+$('corner').onchange = () => { settings.corner = $('corner').value; layoutChanged(null); };
+$('clockwise').onchange = () => { settings.clockwise = $('clockwise').value === 'true'; layoutChanged(null); };
+$('offset').oninput = () => { settings.offset = Number($('offset').value); layoutChanged(null); };
+
 $('led').oninput = () => { view.led = Number($('led').value); save(); };
 const pick = e => {
   const box = $('strips').getBoundingClientRect();
-  view.led = Math.max(1, Math.min(LED_COUNT, Math.floor((e.clientX - box.left) / box.width * LED_COUNT) + 1));
+  view.led = Math.max(1, Math.min(leds.length, Math.floor((e.clientX - box.left) / box.width * leds.length) + 1));
   $('led').value = view.led;
   save();
 };
@@ -197,18 +268,18 @@ $('strips').onpointerdown = pick;
 $('strips').onpointermove = e => { if (e.buttons) pick(e); };
 
 // --- Frames from the TV ---
-const decoder = new OffscreenCanvas(LED_COUNT, 1).getContext('2d', { willReadFrequently: true });
 async function readPixels(bytes) {
   const bitmap = await createImageBitmap(new Blob([bytes]));
-  decoder.drawImage(bitmap, 0, Math.floor(bitmap.height / 2), bitmap.width, 1, 0, 0, LED_COUNT, 1);
+  const w = Math.min(bitmap.width, 256), h = Math.min(bitmap.height, 256);
+  const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  g.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
-  const d = decoder.getImageData(0, 0, LED_COUNT, 1).data;
-  return each((_, i) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+  return { w, h, data: g.getImageData(0, 0, w, h).data };
 }
 const toBytes = base64 => Uint8Array.from(atob(base64), c => c.charCodeAt(0));
 async function decode(base64) {
   const bytes = toBytes(base64);
-  tvRaw = await readPixels(bytes);
+  picture = await readPixels(bytes);
   frameBytes = bytes.length;
   frames.push(performance.now());
 }
@@ -239,16 +310,20 @@ events.addEventListener('log', e => {
     if (kind !== 'image') return;
     let pixels;
     try {
-      pixels = (await readPixels(toBytes(JSON.parse(raw).imagedata)))
-        .map((c, i) => `${String(i + 1).padStart(2)}: ${c.join(', ')}`).join('\n');
+      const { w, h, data } = await readPixels(toBytes(JSON.parse(raw).imagedata));
+      // The bottom row is what the TV service samples today.
+      pixels = Array.from({ length: w }, (_, i) => {
+        const at = 4 * ((h - 1) * w + i);
+        return `${String(i + 1).padStart(2)}: ${data.slice(at, at + 3).join(', ')}`;
+      }).join('\n');
     } catch { pixels = 'The picture could not be read.'; }
-    body.textContent = `Pixels (LED: R, G, B)\n${pixels}\n\nFull message\n${raw}`;
+    body.textContent = `Bottom row of the picture (pixel: R, G, B)\n${pixels}\n\nFull message\n${raw}`;
   };
   $('log').prepend(item);
   while ($('log').children.length > 200) $('log').lastChild.remove();
 });
 events.addEventListener('status', e => { connected = JSON.parse(e.data).sources; });
-events.addEventListener('clear', () => { tvRaw = black(); });
+events.addEventListener('clear', () => { picture = null; });
 events.addEventListener('frame', e => decode(JSON.parse(e.data).image).catch(() => { $('tvLog').textContent = 'The TV sent a picture this browser could not read.'; }));
 
 // --- Talking to the TV service's own config port ---
@@ -302,54 +377,70 @@ function fit(canvas) {
 }
 const css = c => `rgb(${c.map(Math.round).join(' ')})`;
 
+const small = new OffscreenCanvas(48, 27).getContext('2d');
 function drawStage(lit) {
   const [g, w, h] = fit($('stage'));
-  const tvW = Math.min(w * .72, h * .62 * 16 / 9), tvH = tvW * 9 / 16, x = (w - tvW) / 2, y = h * .07;
-  const edge = y + tvH, step = tvW / LED_COUNT;
+  const tvW = Math.min(w * .66, h * .62 * 16 / 9), tvH = tvW * 9 / 16, x = (w - tvW) / 2, y = (h - tvH) / 2;
+  const at = leds.map(p => [x - 5 + p.x * (tvW + 10), y - 5 + p.y * (tvH + 10)]);
 
   g.save();
   g.globalCompositeOperation = 'lighter';
-  // One soft pool of light per three LEDs is indistinguishable from 81 and three times cheaper.
-  for (let i = 1; i < LED_COUNT; i += 3) {
-    const cx = x + (i + .5) * step, radius = h * .42, c = lit[i].map((v, k) => Math.max(v, lit[i - 1][k], lit[i + 1][k]));
-    const pool = g.createRadialGradient(cx, edge, 0, cx, edge, radius);
-    pool.addColorStop(0, `rgb(${c.join(' ')} / .2)`);
+  // About 40 soft pools of light look the same as one per LED and cost much less.
+  const stride = Math.max(1, Math.round(leds.length / 40)), radius = h * .3;
+  for (let i = 0; i < leds.length; i += stride) {
+    const near = lit.slice(i, i + stride), c = [0, 1, 2].map(k => Math.max(...near.map(v => v[k])));
+    if (!Math.max(...c)) continue;
+    const [cx, cy] = at[Math.min(leds.length - 1, i + (stride >> 1))];
+    const pool = g.createRadialGradient(cx, cy, 0, cx, cy, radius);
+    pool.addColorStop(0, `rgb(${c.join(' ')} / .22)`);
     pool.addColorStop(.4, `rgb(${c.join(' ')} / .06)`);
     pool.addColorStop(1, 'rgb(0 0 0 / 0)');
     g.fillStyle = pool;
-    g.fillRect(cx - radius, edge - radius, radius * 2, radius * 2);
+    g.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
   }
   g.restore();
 
+  const image = small.createImageData(48, 27);
+  for (let i = 0; i < 48 * 27; i++) image.data.set([...sample((i % 48 + .5) / 48, (Math.floor(i / 48) + .5) / 27), 255], i * 4);
+  small.putImageData(image, 0, 0);
   g.fillStyle = '#08090a';
+  g.fillRect(x, y, tvW, tvH);
+  g.globalAlpha = .75;
+  g.drawImage(small.canvas, x + 3, y + 3, tvW - 6, tvH - 6);
+  g.globalAlpha = 1;
   g.strokeStyle = '#34343a';
-  g.beginPath(); g.roundRect(x, y, tvW, tvH, 4); g.fill(); g.stroke();
-  g.save();
-  g.beginPath(); g.roundRect(x + 3, y + 3, tvW - 6, tvH - 6, 2); g.clip();
-  raw.forEach((c, i) => { g.fillStyle = css(c); g.fillRect(x + i * step, y, step + 1, tvH); });
-  const fade = g.createLinearGradient(0, y, 0, edge);
-  fade.addColorStop(0, '#08090a'); fade.addColorStop(.55, '#08090af0'); fade.addColorStop(1, '#08090a00');
-  g.fillStyle = fade; g.fillRect(x, y, tvW, tvH);
-  g.restore();
-  lit.forEach((c, i) => { g.fillStyle = css(c); g.fillRect(x + i * step + step * .15, edge + 3, step * .7, 4); });
+  g.strokeRect(x, y, tvW, tvH);
+
+  leds.forEach((p, i) => {
+    const flat = p.side === 'top' || p.side === 'bottom';
+    const long = Math.max(1, (flat ? tvW : tvH) / settings[p.side] * .7), [cx, cy] = at[i];
+    g.fillStyle = css(lit[i].map(v => Math.max(v, 26)));
+    g.fillRect(cx - (flat ? long : 4) / 2, cy - (flat ? 4 : long) / 2, flat ? long : 4, flat ? 4 : long);
+  });
+  if (view.source === 'layout') {
+    g.fillStyle = '#d0d6e0'; g.font = '13px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const spot = { top: [.5, .1], bottom: [.5, .9], left: [.1, .5], right: [.9, .5] };
+    for (const [side, [sx, sy]] of Object.entries(spot)) g.fillText(settings[side], x + sx * tvW, y + sy * tvH);
+  }
 }
 
 function drawStrips(lit) {
   const [g, w] = fit($('strips'));
-  const step = w / LED_COUNT, size = Math.max(1, step - 1.5);
+  const n = leds.length, step = w / n, size = Math.max(1, step * .85);
+  if (!n) return;
   g.font = '12px Inter, -apple-system, system-ui, sans-serif';
   const line = (label, y, colors) => {
     g.fillStyle = '#8a8f98'; g.fillText(label, 0, y);
     colors.forEach((c, i) => { g.fillStyle = css(c); g.fillRect(i * step, y + 7, size, 26); });
   };
-  line('From TV', 12, raw);
+  line('Screen colour', 12, raw);
   line('LED light, as it would look', 66, lit);
   g.strokeStyle = '#f7f8f8'; g.lineWidth = 1.5;
   g.strokeRect((view.led - 1) * step - 1, 72, size + 2, 28);
   g.fillStyle = '#8a8f98';
-  for (const n of [1, 21, 41, 61, 81]) {
-    g.textAlign = n === 1 ? 'left' : n === 81 ? 'right' : 'center';
-    g.fillText(n, n === 1 ? 0 : n === 81 ? w : (n - .5) * step, 122);
+  for (const led of new Set([0, .25, .5, .75, 1].map(f => Math.round(1 + f * (n - 1))))) {
+    g.textAlign = led === 1 ? 'left' : led === n ? 'right' : 'center';
+    g.fillText(led, led === 1 ? 0 : led === n ? w : (led - .5) * step, 122);
   }
   g.textAlign = 'left';
 }
@@ -368,9 +459,9 @@ function drawReadouts(now) {
   setText('size', live ? `${frameBytes} bytes` : '–');
   // SK6812 RGBW draws roughly 20 mA per fully lit channel.
   setText('amps', `${(out.flat().reduce((a, b) => a + b, 0) / 255 * .02).toFixed(2)} A`);
-  setText('ledOut', `${view.led} of ${LED_COUNT}`);
-  setText('rawValue', raw[view.led - 1].map(Math.round).join(', '));
-  setText('outValue', out[view.led - 1].map(Math.round).join(', '));
+  setText('ledOut', leds.length ? `${view.led} of ${leds.length}, ${leds[view.led - 1].side}` : 'No LEDs');
+  setText('rawValue', raw[view.led - 1]?.map(Math.round).join(', ') ?? '–');
+  setText('outValue', out[view.led - 1]?.map(Math.round).join(', ') ?? '–');
   const waiting = view.source === 'tv' && !live;
   $('empty').hidden = !waiting;
   if (waiting) setText('empty', connected.length ? 'The TV is connected but is not sending frames.' : `Waiting for the TV to connect to ${receiver || 'this panel'}.`);
@@ -378,12 +469,18 @@ function drawReadouts(now) {
 
 let last = performance.now();
 function tick(now) {
-  if (!frozen) {
-    raw = sources[view.source][1](now / 1000);
+  if (!frozen || !out) {
+    sample = sources[view.source][1](now / 1000);
+    raw = leds.map(p => sample(p.x, p.y));
     let target = mapColors(raw, settings);
-    // The finder lights a physical LED, so it skips shift, direction and zones.
-    if (view.source === 'finder') target = target.map((_, i) => i === view.led - 1 ? [0, 0, 0, 255] : [0, 0, 0, 0]);
-    out = smooth(out, target, now - last, settings.smoothing);
+    // These two light physical LEDs directly, without colour adjustments or smoothing.
+    const direct = view.source === 'finder' || view.source === 'layout';
+    if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? [0, 0, 0, 255] : [0, 0, 0, 0]);
+    if (view.source === 'layout') target = leds.map(p => {
+      const level = !activeSide || p.side === activeSide ? 1 : .08;
+      return p.last ? [0, 0, 0, 255 * level] : [...SIDE_COLORS[p.side].map(v => v * level), 0];
+    });
+    out = direct ? target : smooth(out, target, now - last, settings.smoothing);
   }
   last = now;
   const lit = out.map(toScreen);
@@ -393,7 +490,7 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 if (!sources[view.source]) view.source = 'scene';
-out = mapColors(raw, settings);
+layoutChanged();
 requestAnimationFrame(tick);
 </script>
 </body>

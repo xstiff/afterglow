@@ -85,6 +85,8 @@ tv.on('upgrade', (req, socket, head) => {
   sources.set(socket, from);
   debug(from, 'connected', JSON.stringify(req.headers));
   publish('status', status());
+  socket.on('end', () => socket.end()); // HTTP sockets stay half open otherwise
+  socket.setKeepAlive(true, 10000); // notice a TV that lost power
   socket.on('close', () => { sources.delete(socket); publish('status', status()); debug(from, 'disconnected'); });
   readFrames(socket, head, from);
 });
