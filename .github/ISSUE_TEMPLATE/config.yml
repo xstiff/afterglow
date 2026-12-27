@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://xstiff.github.io/afterglow/guide.html#help
+    about: Fixes for the most common problems

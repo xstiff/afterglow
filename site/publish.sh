@@ -33,7 +33,7 @@ idf.py -C firmware reconfigure build >/dev/null  # reconfigure picks up a change
 idf.py -C firmware merge-bin -o "$out/full.bin" >/dev/null
 fi
 
-cp site/*.html site/style.css panel/icon.svg "$out"
+cp site/*.html site/style.css panel/icon.svg LICENSE.md THIRD-PARTY.txt "$out"
 touch "$out/.nojekyll"
 for channel in $channels; do
   dir=$out/$channel

@@ -1,94 +1,63 @@
-<img src="panel/icon.svg" width="96" alt="">
+<p align="center"><img src="panel/icon.svg" width="112" alt=""></p>
+<h1 align="center">Afterglow</h1>
+<p align="center">Lights behind your TV that follow the picture, on a single ESP32-S3.<br>No camera, no HDMI box, no server.</p>
+<p align="center">
+  <a href="https://xstiff.github.io/afterglow/"><b>Install</b></a> ·
+  <a href="https://xstiff.github.io/afterglow/guide.html"><b>Wiring guide</b></a> ·
+  <a href="https://xstiff.github.io/afterglow/guide.html#help"><b>Troubleshooting</b></a>
+</p>
 
-# Afterglow
+An app on your Samsung TV reads the colours along the edges of the picture and sends them over your home network to an
+ESP32-S3, which lights an LED strip behind the TV.
 
-DIY ambilight for a Samsung TV with an SK6812 RGBW strip.
+| Part | Status |
+|---|---|
+| ESP32-S3 firmware with setup, control panel and wireless updates | Runs on a real board. Light output not yet tried with a strip |
+| Samsung TV app | Builds and passes its tests. Not yet tried on a TV |
+| Home Assistant | Planned |
 
-## Panel
+## What it does
 
-A browser view of the strip for debugging and tuning colours. **Send to strip** mirrors it on the real
-LEDs through WLED's UDP realtime mode. It is off when the page opens, but always on
-during guided setup, and WLED returns to its own effect about
-2 seconds after sending stops. No WLED settings are changed.
+- **Guided setup** in the browser: strip type, pin, where the strip starts, and the number of LEDs on each side
+- **SK6812 RGBW, WS2812B, WS2815 and WS2811** strips
+- **A power limit**, so the strip never asks for more than your power supply can give
+- **Colour settings** with a live preview: brightness, saturation, smoothing, colour balance and more
+- **Updates over Wi-Fi**, with a stable and a beta channel
+- **Black bars** in films are skipped
+- **Stays at home:** the colours go straight from the TV to the board. The board only goes online to look for updates
 
-    node panel/server.mjs
+## Getting started
 
-Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
+1. Get the parts from the [shopping list](https://xstiff.github.io/afterglow/guide.html).
+2. [Install the firmware](https://xstiff.github.io/afterglow/) from Chrome or Edge, with the board connected by USB.
+3. Join the Wi-Fi network `Afterglow-XXXX` (password `afterglow`), open http://192.168.4.1 and choose your home network.
+4. [Connect the strip and power supply](https://xstiff.github.io/afterglow/guide.html). It is five wires and one resistor:
 
-- The panel page is only reachable from this computer.
-- Port 8090 is open to the local network so the TV can stream to it. It accepts the same messages
-  HyperTizen 3.0.7 sends.
-- **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
-- **Start guided setup** checks that WLED works, then lights the strip step by step to find the first LED, the direction and the count on each
-  side, then checks sides and direction. It opens by itself the first time. Nothing is saved until the last step.
-- **LED strip type and power** holds the strip type, data pin, colour order and a power limit. **Copy from WLED** reads
-  them from a running WLED. The power limit applies to everything the panel sends.
-- **LEDs on each side** sets the strip layout. Change a number and that side lights up; the green LED marks its end.
-- **Gaps without LEDs** are the bare centimetres at each end of a side, so colours come from the part of the screen
-  the LEDs really sit behind.
-- **Start and direction**: the first LED is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner.
-- Keep the panel's tab visible while sending. Browsers pause hidden tabs, which stops the light.
-- Settings are kept in the browser. **Copy settings** gives them as JSON.
+<p align="center"><a href="https://xstiff.github.io/afterglow/guide.html"><img src="docs/wiring.svg" width="340" alt="Wiring: V+ and V− of the 5 V supply go to the board and the strip, and pin 2 of the board goes through a 330 Ω resistor to DIN on the strip"></a></p>
 
-To see the raw data coming from the TV, start it with debugging on:
+> [!WARNING]
+> The power supply is connected to 230 V, which can kill. If you have not wired mains before, ask an electrician.
 
-    DEBUG=true node panel/server.mjs
+## Good to know
 
-Every message is then listed under **Raw data** in the panel and, shortened, in the terminal.
+- Anyone on your home network can open the control panel. There is no login.
+- Samsung has no public way to read the picture, so a TV update can stop the TV app from working. Protected video may read
+  as black.
 
-Test: `node panel/test.mjs`
+## Development
 
-## Firmware
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how to build and test each part, the format of the colour packets, and
+how to publish a version. See [CONTRIBUTING.md](CONTRIBUTING.md) before sending changes.
 
-**Install it from your browser:** https://xstiff.github.io/afterglow/ (Chrome or Edge on a computer, board connected by USB).
-The [wiring guide](https://xstiff.github.io/afterglow/guide.html) shows how to connect the strip and power supply.
+## Licence
 
-Runs on an ESP32-S3 with at least 8 MB of flash, without WLED or a computer. It receives colours from the TV over UDP,
-works out the LED colours, drives the strip, and hosts the panel. To build it yourself you need ESP-IDF 5.5:
+Afterglow is free for **non-commercial use** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use,
+change and share it for hobby projects, study and other non-commercial purposes.
 
-    cd firmware
-    . ~/esp/esp-idf/export.sh
-    idf.py -p <port> flash
+**Commercial use needs permission first.** That includes selling it, selling devices with it installed, and using it in a paid
+product or service. To ask, [open an issue](https://github.com/xstiff/afterglow/issues/new?template=commercial.yml).
 
-First start: join the Wi-Fi network `Afterglow-XXXX` with the password `afterglow`, open http://192.168.4.1 and choose your
-home network. Nothing else is shown until that works; then the guided setup starts. The setup network comes back whenever the home network cannot be reached for 30 seconds.
-Anyone on your home network can open the panel; there is no login.
+The firmware contains [third-party software](THIRD-PARTY.txt) under its own licences.
 
-- `afterglow.h` is the colour calculation. `node firmware/test.mjs` checks that it gives the same result as the panel.
-- `main/main.cpp` is everything else: Wi-Fi, web server, settings, strip output and the TV receiver.
-
-The TV sends UDP packets to port 21325: `AG`, a version byte (1), the number of samples on the top, right, bottom and left
-edge (one byte each), then R G B for each sample in that order. Top and bottom run left to right, the sides top to bottom.
-
-### Versions and updates
-
-The install page has two channels, `stable` and `beta`, each with its files to download. The board checks its channel a
-minute after starting and then every six hours. It installs a newer version by itself while the lights are off, unless
-that is turned off in the panel. A version that does not start is replaced by the previous one.
-
-To publish: put the version in `firmware/version.txt` (`0.3.0-beta.1` for beta, `0.3.0` for stable), commit, and run
-`site/publish.sh`. For changes to the pages alone, run `site/publish.sh --page-only`. A stable version also goes to the beta channel, so beta users are never behind.
-
-Not done yet: Home Assistant.
-
-## TV app (in progress, not yet tried on a TV)
-
-For Samsung TVs with Tizen 6.5 or later. A service reads the colours along the screen edges and sends them to the ESP32.
-You enter the ESP32's address once in the Afterglow app on the TV, which also has tick boxes for **Start with the TV** and
-**Send colours**, the versions, and a health check from the TV's picture to the LEDs. The service asks the ESP32 which sides
-have LEDs and reads only those.
-
-- `tv/service` is the service: `Screen.cs` reads the picture, `Edges.cs` picks the samples and skips black bars, `Link.cs`
-  talks to the ESP32 and the settings screen.
-- `tv/app` is the settings screen. Building it packages both. They share a package because Tizen 9 does not let one package
-  start another's service.
-- `tv/test` checks everything that does not need a TV. Add your ESP32's address to also send it a moving pattern.
-- The version is in `tv/Directory.Build.props` and `tv/app/tizen-manifest.xml`.
-
-It needs the .NET 6 SDK:
-
-    dotnet run --project tv/test
-    dotnet build tv/app/AfterglowTv.csproj -c Release
-
-The package must be signed with a Samsung certificate for your TV before it can be installed. Samsung has no public way to
-read the picture, so a TV update can stop this from working. Protected video may read as black.
+Afterglow is an independent project. It is not made or approved by Samsung, Philips or Espressif. Their names and trademarks
+belong to them.

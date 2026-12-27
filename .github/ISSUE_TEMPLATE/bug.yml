@@ -1,0 +1,27 @@
+name: Something does not work
+description: Report a problem with the lights, the panel or the TV app
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The firmware version is in the panel under Updates. The TV app shows its own at the bottom.
+      placeholder: Firmware 0.2.0, TV app 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Your hardware
+      placeholder: ESP32-S3 board, LED strip type and length, power supply, TV model
+  - type: textarea
+    id: health
+    attributes:
+      label: Health check
+      description: What do the five lines in the TV app say?
