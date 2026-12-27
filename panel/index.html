@@ -52,15 +52,25 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
 .hint { font-size: 12px; color: var(--subtle); margin: 12px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 #log { height: 320px; overflow: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
 #log details { border-bottom: 1px solid var(--line); padding: 2px 10px; }
-#wledLog.ok { color: #4cc26a; }
-#wledLog.bad { color: #ff7b72; }
+button.danger { background: #b42318; border-color: #b42318; }
+button.danger:hover { background: #d92d20; border-color: #d92d20; }
+#tourBody > #wledFields { width: 100%; max-width: 480px; }
+#tourBody #wledIp { font: inherit; width: 100%; text-align: left; padding: 8px 12px; }
+#health { list-style: none; width: 100%; margin: 0; padding: 0; }
+#health li { display: grid; grid-template-columns: 20px minmax(110px, 160px) 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+#health li > :nth-child(2) { color: var(--subtle); }
+#health .ok > :first-child { color: #4cc26a; }
+#health .bad > :first-child, #health .bad > :last-child { color: #ff7b72; }
+.checking #sendCard { display: none; }
+#wledFields #wledLog.ok { color: #4cc26a; }
+#wledFields #wledLog.bad { color: #ff7b72; }
 #log summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #log pre { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font: inherit; }
 #logCard .check { margin: 0; }
 #tour { border-color: var(--line2); }
 #tour h2 { font-size: 20px; letter-spacing: -.2px; margin: 0 0 4px; outline: none; }
 #tour p { margin: 0 0 16px; color: var(--muted); max-width: 62ch; }
-#tour .hint { color: var(--subtle); margin: 0 0 4px; }
+#tour > .hint { color: var(--subtle); margin: 0 0 4px; }
 #tourBody { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 #tourBody:empty { display: none; }
 #tourBody input { font: 600 20px/1 inherit; font-family: inherit; width: 90px; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; }
@@ -96,7 +106,7 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
       <h2 id="tourTitle" tabindex="-1"></h2>
       <p id="tourText"></p>
       <div id="tourBody"></div>
-      <div class="actions"><button id="tourBack">Back</button><button id="tourNext" class="primary"></button><button id="tourClose" style="margin-left: auto">Close setup</button></div>
+      <div class="actions"><button id="tourBack">Back</button><button id="tourNext" class="primary"></button><button id="tourSkip" class="danger" hidden>Continue without WLED (not recommended)</button><button id="tourClose" style="margin-left: auto">Close setup</button></div>
     </section>
     <section class="card">
       <h2>LED strip</h2>
@@ -129,9 +139,11 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
   <div class="col">
     <section class="card" id="sendCard">
       <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
+      <div id="wledFields">
       <label class="field">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
       <div class="actions" style="margin-bottom: 12px"><button id="checkWled">Check connection</button></div>
       <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
+      </div>
     </section>
     <section class="card">
       <h2>LEDs on each side</h2>
@@ -480,7 +492,7 @@ $('send').checked = false;
 function setSending(on) {
   sending = $('send').checked = on;
   sendFailed = false; sentLength = 0;
-  checkStrip();
+  checkStrip(on);
 }
 $('send').onchange = () => setSending($('send').checked);
 async function sendStrip(now) {
@@ -497,15 +509,18 @@ async function sendStrip(now) {
   busy = false;
 }
 let checks = 0;
+let health = null; // last answer from WLED: null while checking, false for a bad address
 // asked: the user wants an answer now, even when nothing is being sent
 async function checkStrip(asked = false) {
   const check = ++checks;
   const say = (text, tone = '') => { setText('wledLog', text); $('wledLog').className = `hint ${tone}`; };
-  if (asked) say(`Checking ${view.wledIp}…`);
+  if (asked) { say(`Checking ${view.wledIp}…`); health = null; showHealth(); }
   else if (!sending) return say('Off. The strip is not being controlled from here.');
   let info;
   try { info = await (await fetch(`/wled?ip=${encodeURIComponent(view.wledIp)}`)).json(); } catch { info = null; }
   if (check !== checks) return; // a newer check has started
+  health = info ?? false;
+  showHealth();
   const n = leds.length;
   if (!info) return say('Check the WLED address. It must be a local one, such as 192.168.10.141.', 'bad');
   if (!info.online) return say(`Nothing is answering at ${view.wledIp}. Check that the ESP32 is powered on and on Wi-Fi.`, 'bad');
@@ -522,7 +537,7 @@ async function checkStrip(asked = false) {
   const kind = `${info.leds} LEDs${info.white === false ? ' without white' : ''}`;
   if (!sending) return say(`Connected. WLED answers at ${view.wledIp} and is set up for ${kind}.`, 'ok');
   if (info.live) return say(`Live. WLED is set up for ${kind}.`, 'ok');
-  say('WLED is online but is not showing the data yet.');
+  say('WLED is online but is not showing the colours. If this stays, turn on Receive UDP realtime in WLED under Sync Interfaces.', 'bad');
 }
 setInterval(() => { if (sending) checkStrip(); }, 3000);
 checkStrip();
@@ -532,7 +547,7 @@ const sum = list => list.reduce((a, b) => a + b, 0);
 const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
 const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
 const TEST_LEDS = 15; // lit before any side has been counted
-const tourSteps = () => ['start', 'connect', ...stretches(tour.start, tour.clockwise).map((_, i) => i), 'corners', 'colours', 'walk'];
+const tourSteps = () => ['connect', 'start', ...stretches(tour.start, tour.clockwise).map((_, i) => i), 'corners', 'colours', 'walk'];
 
 function startTour() {
   const { corner, clockwise, offset } = settings;
@@ -547,6 +562,7 @@ function startTour() {
   setSending(true);
   $('send').disabled = true;
   $('tour').hidden = false;
+  health = null;
   showStep();
 }
 function endTour(keep) {
@@ -555,7 +571,8 @@ function endTour(keep) {
   setSending(tour.wasSending);
   tour = null;
   view.setupSeen = true;
-  document.body.classList.remove('touring');
+  $('sendCard').append($('wledFields'));
+  document.body.classList.remove('touring', 'checking');
   $('tour').hidden = true;
   $('corner').value = settings.corner;
   $('clockwise').value = String(settings.clockwise);
@@ -599,15 +616,19 @@ function showStep(focus = true) {
   const steps = tourSteps(), step = steps[tour.at], body = $('tourBody');
   const sides = stretches(tour.start, tour.clockwise);
   let title, text, next = 'Next';
+  $('sendCard').append($('wledFields')); // lent to the first step, see below
   body.replaceChildren();
+  document.body.classList.toggle('checking', step === 'connect');
   if (typeof step === 'number' && step > tour.reached) {
     tour.reached = step;
     // Opposite sides usually match, so start from that number.
     if (!tour.counts[step]) tour.counts[step] = (step === 2 || step === 3 ? tour.counts[step - 2] : 0) || 10;
   }
   if (step === 'connect') {
-    title = 'Connect the strip';
-    text = 'The first five LEDs on your strip should blink red, then green, then blue. If the colours come in another order, change the colour order in WLED under LED settings before you go on. If nothing blinks, the message under Send to strip says what is wrong. You can also carry on in the preview only.';
+    title = 'Connect to WLED';
+    text = 'The rest of the setup lights your real LEDs, so WLED has to work first. When it does, the first five LEDs blink red, then green, then blue. If the colours come in another order, change the colour order in WLED under LED settings before you go on.';
+    body.append($('wledFields'), Object.assign(document.createElement('ul'), { id: 'health' }));
+    next = 'They blink correctly, next';
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
     text = 'Press the matching corner or side on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';
@@ -647,12 +668,36 @@ function showStep(focus = true) {
   $('tourText').textContent = text;
   $('tourNext').textContent = next;
   $('tourBack').disabled = tour.at === 0;
+  $('tourNext').disabled = false;
+  $('tourSkip').hidden = true;
+  showHealth();
   applyTour();
   if (focus) $('tourTitle').focus({ preventScroll: true });
+}
+// The checks on the first step. Next stays locked until every one that matters passes.
+function showHealth() {
+  if (!tour || tourSteps()[tour.at] !== 'connect') return;
+  const on = health?.online === true, waiting = health === null;
+  const weak = on && health.signal !== null && health.signal < 40;
+  const rows = [
+    ['WLED', on, on ? `Answers, version ${health.version}` : health === false ? 'Not a valid local address' : 'No answer'],
+    ['LEDs set up', on && health.leds > 0, on ? `${health.leds}${health.white === undefined ? '' : health.white ? ', with white' : ', without white'}` : '–'],
+    ['Live colours', on && health.live && !sendFailed, on ? (health.live && !sendFailed ? 'Receiving from this panel' : 'Not receiving. Turn on Receive UDP realtime in WLED under Sync Interfaces') : '–'],
+    ['Wi-Fi signal', on && !weak, on ? (health.signal === null ? 'Not reported' : `${health.signal}%${weak ? ', weak: the light may stutter' : ''}`) : '–', true],
+  ];
+  $('health').replaceChildren(...rows.map(([name, ok, detail]) => {
+    const li = Object.assign(document.createElement('li'), { className: waiting || (!on && detail === '–') ? '' : ok ? 'ok' : 'bad' });
+    li.append(...[waiting || detail === '–' ? '–' : ok ? '✓' : '✕', name, waiting ? 'Checking…' : detail].map(t => Object.assign(document.createElement('span'), { textContent: t })));
+    return li;
+  }));
+  const healthy = rows.every(([, ok, , optional]) => ok || optional);
+  $('tourNext').disabled = !healthy;
+  $('tourSkip').hidden = healthy || waiting;
 }
 $('startTour').onclick = startTour;
 $('tourClose').onclick = () => endTour(false);
 $('tourBack').onclick = () => { tour.at--; showStep(); };
+$('tourSkip').onclick = () => { tour.at++; showStep(); };
 $('tourNext').onclick = () => {
   if (tour.at < tourSteps().length - 1) { tour.at++; return showStep(); }
   $('sources').querySelector('[value=scene]').click();

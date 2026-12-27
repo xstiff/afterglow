@@ -17,7 +17,7 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
 - Port 8090 is open to the local network so the TV can stream to it. It accepts the same messages
   HyperTizen 3.0.7 sends.
 - **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
-- **Start guided setup** lights the strip step by step to find the first LED, the direction and the count on each
+- **Start guided setup** checks that WLED works, then lights the strip step by step to find the first LED, the direction and the count on each
   side, then checks corners, sides and direction. It opens by itself the first time. Nothing is saved until the last step.
 - **LEDs on each side** sets the strip layout. Change a number and that side lights up; the green LED marks its end.
 - **Start and direction**: the first LED is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner.
