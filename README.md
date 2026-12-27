@@ -19,7 +19,7 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
 - **Start guided setup** lights the strip step by step to find the first LED, the direction and the count on each
   side, then checks corners, sides and direction. It opens by itself the first time. Nothing is saved until the last step.
 - **LEDs on each side** sets the strip layout. Change a number and that side lights up; the white LED marks its end.
-- **First LED** is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner and distance.
+- **Start and direction**: the first LED is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner.
 - Keep the panel's tab visible while sending. Browsers pause hidden tabs, which stops the light.
 - Settings are kept in the browser. **Copy settings** gives them as JSON.
 
