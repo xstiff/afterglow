@@ -1,0 +1,66 @@
+// node panel/test.mjs
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { mapColors, smooth, toScreen, DEFAULTS } from './leds.mjs';
+
+// Colour pipeline
+const plain = { ...DEFAULTS, brightness: 100, saturation: 100, gamma: 1, rgbw: false };
+const raw = Array.from({ length: 81 }, (_, i) => [i, 0, 0]);
+const reds = s => mapColors(raw, { ...plain, ...s }).map(c => Math.round(c[0]));
+assert.deepEqual(reds({}), raw.map(c => c[0]));
+assert.equal(reds({ reverse: true })[0], 80);
+assert.equal(reds({ offset: 5 })[5], 0);
+assert.equal(reds({ offset: -5 })[0], 5);
+assert.deepEqual(reds({ group: 3 }).slice(0, 4), [1, 1, 1, 4]);
+assert.equal(reds({ blackLevel: 10 })[10], 0);
+assert.deepEqual(mapColors([[200, 150, 100]], { ...plain, rgbw: true })[0].map(Math.round), [100, 50, 0, 100]);
+assert.equal(smooth([[0, 0, 0, 0]], [[100, 0, 0, 0]], 100, 0)[0][0], 100);
+assert.ok(Math.abs(smooth([[0, 0, 0, 0]], [[100, 0, 0, 0]], 100, 100)[0][0] - 63.2) < 0.1);
+assert.deepEqual(toScreen([0, 0, 0, 255]), [255, 255, 255]);
+
+// Receiver: a fake TV streams in, the panel's event stream must carry it out
+const server = spawn(process.execPath, [fileURLToPath(new URL('server.mjs', import.meta.url))],
+  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const watchdog = setTimeout(() => { server.kill(); console.error('timed out'); process.exit(1); }, 10000);
+try {
+  await new Promise(ready => {
+    let log = '';
+    server.stdout.on('data', d => { log += d; if (log.includes('Panel') && log.includes('receiver')) ready(); });
+  });
+  const events = (await fetch('http://127.0.0.1:18091/events')).body.getReader();
+  let seen = '';
+  const until = async text => { while (!seen.includes(text)) seen += Buffer.from((await events.read()).value).toString(); };
+
+  const frame = (opcode, text, fin = true) => {
+    const body = Buffer.from(text), mask = Buffer.from([1, 2, 3, 4]);
+    const head = body.length < 126 ? Buffer.from([0, 0x80 | body.length]) : Buffer.from([0, 0xfe, body.length >> 8, body.length & 255]);
+    head[0] = (fin ? 0x80 : 0) | opcode;
+    return Buffer.concat([head, mask, body.map((v, i) => v ^ mask[i & 3])]);
+  };
+  const handshake = extra => `GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${extra}\r\n`;
+
+  const tv = net.connect(18090, '127.0.0.1');
+  tv.write(handshake(''));
+  assert.match((await new Promise(r => tv.once('data', r))).toString(), /s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/);
+  await until('"127.0.0.1"');
+
+  const image = 'QUJD'.repeat(100);
+  const message = JSON.stringify({ command: 'image', imagedata: image });
+  const bytes = Buffer.concat([frame(1, message.slice(0, 200), false), frame(0, message.slice(200))]);
+  tv.write(bytes.subarray(0, 90)); // split across TCP packets and WebSocket fragments
+  setTimeout(() => tv.write(bytes.subarray(90)), 50);
+  await until(image);
+  tv.write(frame(1, '{"command":"clear"}'));
+  await until('event: clear');
+
+  const page = net.connect(18090, '127.0.0.1');
+  page.on('error', () => {});
+  const answer = new Promise(r => { page.once('data', () => r('accepted')); page.once('close', () => r('refused')); });
+  page.write(handshake('Origin: http://evil.example\r\n'));
+  assert.equal(await answer, 'refused');
+  tv.destroy();
+  console.log('ok');
+} finally { clearTimeout(watchdog); server.kill(); }
+process.exit(0);

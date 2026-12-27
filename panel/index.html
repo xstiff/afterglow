@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambilight panel</title>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: #010102; --s1: #0f1011; --s2: #141516; --line: #23252a; --line2: #34343a;
+  --ink: #f7f8f8; --muted: #d0d6e0; --subtle: #8a8f98; --primary: #5e6ad2; --hover: #828fff; --ok: #27a644;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.5 Inter, -apple-system, "SF Pro Text", system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 16px; font-weight: 600; letter-spacing: -.2px; margin: 0; }
+h2 { font-size: 14px; font-weight: 500; margin: 0 0 12px; }
+#status { font-size: 12px; color: var(--muted); background: var(--s2); border-radius: 99px; padding: 2px 10px; }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--subtle); }
+#status.live::before { background: var(--ok); }
+#sources { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+button, #sources label { font: 500 14px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button:hover, #sources label:hover { border-color: var(--line2); }
+button.primary { background: var(--primary); border-color: var(--primary); }
+button.primary:hover { background: var(--hover); }
+#sources input { position: absolute; opacity: 0; }
+#sources label { color: var(--subtle); border-radius: 99px; padding: 6px 14px; }
+#sources label:has(:checked) { color: var(--ink); background: var(--s2); border-color: var(--line2); }
+:focus-visible, #sources label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px 24px 32px; align-items: start; }
+.col { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--s1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+.stage { padding: 0; overflow: hidden; position: relative; background: #050506; }
+canvas { display: block; width: 100%; }
+#stage { height: min(52vh, 460px); }
+#empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--muted); }
+#empty[hidden] { display: none; }
+#strips { height: 132px; cursor: crosshair; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; }
+dt { font-size: 12px; color: var(--subtle); }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.row { display: grid; grid-template-columns: 1fr auto; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.row output { font-variant-numeric: tabular-nums; color: var(--ink); }
+.row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--primary); margin: 4px 0 0; }
+.check { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+.check input { accent-color: var(--primary); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 4px 0 12px; }
+.hint { font-size: 12px; color: var(--subtle); margin: 12px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ambilight panel</h1>
+  <span id="status" role="status">Connecting</span>
+  <div id="sources" role="radiogroup" aria-label="Colour source"></div>
+</header>
+<main>
+  <div class="col">
+    <section class="card stage">
+      <canvas id="stage" role="img" aria-label="TV with simulated light from the LED strip along its bottom edge"></canvas>
+      <div id="empty" hidden></div>
+    </section>
+    <section class="card">
+      <h2>LED strip</h2>
+      <canvas id="strips" role="img" aria-label="Colours from the TV compared with colours sent to each LED"></canvas>
+      <div class="row" style="margin: 12px 0 0"><label for="led">Selected LED</label><output id="ledOut"></output><input id="led" type="range" min="1" max="81" value="41"></div>
+      <dl style="margin-top: 8px">
+        <div><dt>From TV (RGB)</dt><dd id="rawValue"></dd></div>
+        <div><dt>To LED (RGBW)</dt><dd id="outValue"></dd></div>
+      </dl>
+    </section>
+    <section class="card">
+      <h2>Signal</h2>
+      <dl>
+        <div><dt>TV frames</dt><dd id="fps"></dd></div>
+        <div><dt>Longest gap</dt><dd id="gap"></dd></div>
+        <div><dt>Frame size</dt><dd id="size"></dd></div>
+        <div><dt>Estimated strip current</dt><dd id="amps"></dd></div>
+      </dl>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2>Adjust</h2>
+      <div id="controls"></div>
+      <div class="actions"><button id="freeze" aria-pressed="false">Freeze</button><button id="reset">Reset</button><button id="copy">Copy settings</button></div>
+    </section>
+    <section class="card">
+      <h2>TV service</h2>
+      <label for="tvIp">TV address</label>
+      <input id="tvIp" type="text" inputmode="decimal" autocomplete="off">
+      <div class="actions"><button id="check">Check service</button><button id="point" class="primary">Stream to this panel</button></div>
+      <p class="hint" id="tvLog" role="status"></p>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { LED_COUNT, DEFAULTS, mapColors, smooth, toScreen } from '/leds.mjs';
+
+const $ = id => document.getElementById(id);
+const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
+let settings = load('settings', DEFAULTS);
+const view = load('view', { source: 'scene', tvIp: '192.168.10.129', led: 41 });
+const save = () => { localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
+
+const black = () => Array.from({ length: LED_COUNT }, () => [0, 0, 0]);
+let tvRaw = black(), raw = black(), out = null, frozen = false;
+let receiver = '', connected = [], frames = [], frameBytes = 0;
+
+// --- Colour sources ---
+const hue = h => [0, 8, 4].map(n => { const k = (n + h * 12) % 12; return 255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); });
+const each = fn => Array.from({ length: LED_COUNT }, (_, i) => fn(i / (LED_COUNT - 1), i));
+const sources = {
+  tv: ['TV', () => tvRaw],
+  scene: ['Moving scene', t => each(x => {
+    const c = [6, 8, 14];
+    [[.2, .11, [255, 120, 30]], [.55, .07, [30, 110, 255]], [.8, .17, [220, 30, 140]]].forEach(([at, speed, rgb], i) => {
+      const glow = Math.exp(-(((x - at - .18 * Math.sin(t * speed * 6 + i * 2)) / .13) ** 2));
+      rgb.forEach((v, k) => { c[k] = Math.min(255, c[k] + v * glow); });
+    });
+    return c;
+  })],
+  rainbow: ['Rainbow', t => each(x => hue((x + t * .05) % 1))],
+  white: ['White', () => each(() => [255, 255, 255])],
+  finder: ['LED finder', black],
+};
+for (const [id, [name]] of Object.entries(sources)) {
+  const label = document.createElement('label');
+  const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'source', value: id, checked: id === view.source });
+  input.onchange = () => { view.source = id; save(); };
+  label.append(input, name);
+  $('sources').append(label);
+}
+
+// --- Controls ---
+const sliders = [
+  ['brightness', 'Brightness', 0, 100, 1, '%'], ['saturation', 'Saturation', 0, 200, 1, '%'],
+  ['gamma', 'Gamma', 1, 3, .05, ''], ['smoothing', 'Smoothing', 0, 1000, 10, ' ms'],
+  ['blackLevel', 'Black cutoff', 0, 64, 1, ''], ['red', 'Red level', 0, 100, 1, '%'],
+  ['green', 'Green level', 0, 100, 1, '%'], ['blue', 'Blue level', 0, 100, 1, '%'],
+  ['group', 'LEDs per zone', 1, 9, 1, ''], ['offset', 'Shift', -40, 40, 1, ' LEDs'],
+];
+const refresh = [];
+for (const [key, name, min, max, step, unit] of sliders) {
+  const row = Object.assign(document.createElement('div'), { className: 'row' });
+  const label = Object.assign(document.createElement('label'), { textContent: name, htmlFor: key });
+  const value = document.createElement('output');
+  const input = Object.assign(document.createElement('input'), { type: 'range', id: key, min, max, step });
+  const show = () => { input.value = settings[key]; value.textContent = settings[key] + unit; };
+  input.oninput = () => { settings[key] = Number(input.value); show(); save(); };
+  row.append(label, value, input);
+  $('controls').append(row);
+  refresh.push(show);
+}
+for (const [key, name] of [['reverse', 'Reverse direction'], ['rgbw', 'Use the white LED (RGBW)']]) {
+  const label = Object.assign(document.createElement('label'), { className: 'check' });
+  const input = Object.assign(document.createElement('input'), { type: 'checkbox' });
+  input.onchange = () => { settings[key] = input.checked; save(); };
+  label.append(input, name);
+  $('controls').append(label);
+  refresh.push(() => { input.checked = settings[key]; });
+}
+refresh.forEach(f => f());
+$('reset').onclick = () => { settings = { ...DEFAULTS }; refresh.forEach(f => f()); save(); };
+$('freeze').onclick = () => { frozen = !frozen; $('freeze').textContent = frozen ? 'Resume' : 'Freeze'; $('freeze').setAttribute('aria-pressed', frozen); };
+$('copy').onclick = async () => {
+  let done = 'Copied';
+  try { await navigator.clipboard.writeText(JSON.stringify(settings, null, 2)); } catch { done = 'Copy failed'; }
+  $('copy').textContent = done;
+  setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 1500);
+};
+$('led').value = view.led;
+$('led').oninput = () => { view.led = Number($('led').value); save(); };
+const pick = e => {
+  const box = $('strips').getBoundingClientRect();
+  view.led = Math.max(1, Math.min(LED_COUNT, Math.floor((e.clientX - box.left) / box.width * LED_COUNT) + 1));
+  $('led').value = view.led;
+  save();
+};
+$('strips').onpointerdown = pick;
+$('strips').onpointermove = e => { if (e.buttons) pick(e); };
+
+// --- Frames from the TV ---
+const decoder = new OffscreenCanvas(LED_COUNT, 1).getContext('2d', { willReadFrequently: true });
+async function decode(base64) {
+  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes]));
+  decoder.drawImage(bitmap, 0, Math.floor(bitmap.height / 2), bitmap.width, 1, 0, 0, LED_COUNT, 1);
+  bitmap.close();
+  const d = decoder.getImageData(0, 0, LED_COUNT, 1).data;
+  tvRaw = each((_, i) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+  frameBytes = bytes.length;
+  frames.push(performance.now());
+}
+let serverUp = false;
+const events = new EventSource('/events');
+events.onopen = () => { serverUp = true; };
+events.onerror = () => { serverUp = false; connected = []; };
+events.addEventListener('hello', e => { receiver = JSON.parse(e.data).receiver; });
+events.addEventListener('status', e => { connected = JSON.parse(e.data).sources; });
+events.addEventListener('clear', () => { tvRaw = black(); });
+events.addEventListener('frame', e => decode(JSON.parse(e.data).image).catch(() => { $('tvLog').textContent = 'The TV sent a picture this browser could not read.'; }));
+
+// --- Talking to the TV service's own config port ---
+function tvSession(run) {
+  view.tvIp = $('tvIp').value.trim();
+  save();
+  const log = text => { $('tvLog').textContent = text; };
+  if (!/^[\w.-]+$/.test(view.tvIp)) return log('Enter the TV address, for example 192.168.10.129.');
+  log('Connecting to the TV…');
+  const ws = new WebSocket(`ws://${view.tvIp}:8086/`);
+  let opened = false;
+  const timer = setTimeout(() => { if (!opened) { ws.close(); } else { log('The TV service connected but did not answer.'); ws.close(); } }, 5000);
+  const ask = key => new Promise(resolve => {
+    ws.onmessage = e => { const r = JSON.parse(e.data); resolve(r.error ? 'not set' : r.value); };
+    ws.send(JSON.stringify({ Event: 1, key }));
+  });
+  ws.onopen = async () => {
+    opened = true;
+    try { log(await run(ws, ask)); } catch { log('The TV service gave an unexpected answer.'); }
+    clearTimeout(timer);
+    ws.close();
+  };
+  ws.onclose = () => { clearTimeout(timer); if (!opened) log(`Nothing is answering at ${view.tvIp}:8086. The TV service is not running, or the TV is off.`); };
+}
+$('tvIp').value = view.tvIp;
+$('check').onclick = () => tvSession(async (ws, ask) => {
+  const lines = [];
+  for (const [key, name] of [['serviceVersion', 'Version'], ['serviceState', 'State'], ['captureApi', 'Capture method'], ['captureCondition', 'Capture'], ['hyperhdrConnection', 'Connection'], ['rpcServer', 'Streams to']]) lines.push(`${name}: ${await ask(key)}`);
+  return lines.join('\n');
+});
+$('point').onclick = () => tvSession(async (ws, ask) => {
+  if (!receiver) return 'The panel server is not running.';
+  const before = await ask('rpcServer');
+  ws.send(JSON.stringify({ Event: 0, key: 'rpcServer', value: receiver }));
+  ws.send(JSON.stringify({ Event: 0, key: 'enabled', value: 'true' }));
+  await ask('rpcServer');
+  $('sources').querySelector('[value=tv]').click();
+  return `The TV now streams to ${receiver}.\nIt was set to: ${before}`;
+});
+
+// --- Drawing ---
+function fit(canvas) {
+  const ratio = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+    canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio);
+  }
+  const g = canvas.getContext('2d');
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+const css = c => `rgb(${c.map(Math.round).join(' ')})`;
+
+function drawStage(lit) {
+  const [g, w, h] = fit($('stage'));
+  const tvW = Math.min(w * .72, h * .62 * 16 / 9), tvH = tvW * 9 / 16, x = (w - tvW) / 2, y = h * .07;
+  const edge = y + tvH, step = tvW / LED_COUNT;
+
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  // One soft pool of light per three LEDs is indistinguishable from 81 and three times cheaper.
+  for (let i = 1; i < LED_COUNT; i += 3) {
+    const cx = x + (i + .5) * step, radius = h * .42, c = lit[i].map((v, k) => Math.max(v, lit[i - 1][k], lit[i + 1][k]));
+    const pool = g.createRadialGradient(cx, edge, 0, cx, edge, radius);
+    pool.addColorStop(0, `rgb(${c.join(' ')} / .2)`);
+    pool.addColorStop(.4, `rgb(${c.join(' ')} / .06)`);
+    pool.addColorStop(1, 'rgb(0 0 0 / 0)');
+    g.fillStyle = pool;
+    g.fillRect(cx - radius, edge - radius, radius * 2, radius * 2);
+  }
+  g.restore();
+
+  g.fillStyle = '#08090a';
+  g.strokeStyle = '#34343a';
+  g.beginPath(); g.roundRect(x, y, tvW, tvH, 4); g.fill(); g.stroke();
+  g.save();
+  g.beginPath(); g.roundRect(x + 3, y + 3, tvW - 6, tvH - 6, 2); g.clip();
+  raw.forEach((c, i) => { g.fillStyle = css(c); g.fillRect(x + i * step, y, step + 1, tvH); });
+  const fade = g.createLinearGradient(0, y, 0, edge);
+  fade.addColorStop(0, '#08090a'); fade.addColorStop(.55, '#08090af0'); fade.addColorStop(1, '#08090a00');
+  g.fillStyle = fade; g.fillRect(x, y, tvW, tvH);
+  g.restore();
+  lit.forEach((c, i) => { g.fillStyle = css(c); g.fillRect(x + i * step + step * .15, edge + 3, step * .7, 4); });
+}
+
+function drawStrips(lit) {
+  const [g, w] = fit($('strips'));
+  const step = w / LED_COUNT, size = Math.max(1, step - 1.5);
+  g.font = '12px Inter, -apple-system, system-ui, sans-serif';
+  const line = (label, y, colors) => {
+    g.fillStyle = '#8a8f98'; g.fillText(label, 0, y);
+    colors.forEach((c, i) => { g.fillStyle = css(c); g.fillRect(i * step, y + 7, size, 26); });
+  };
+  line('From TV', 12, raw);
+  line('LED light, as it would look', 66, lit);
+  g.strokeStyle = '#f7f8f8'; g.lineWidth = 1.5;
+  g.strokeRect((view.led - 1) * step - 1, 72, size + 2, 28);
+  g.fillStyle = '#8a8f98';
+  for (const n of [1, 21, 41, 61, 81]) {
+    g.textAlign = n === 1 ? 'left' : n === 81 ? 'right' : 'center';
+    g.fillText(n, n === 1 ? 0 : n === 81 ? w : (n - .5) * step, 122);
+  }
+  g.textAlign = 'left';
+}
+
+function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
+
+function drawReadouts(now) {
+  frames = frames.filter(t => now - t < 2000);
+  const live = frames.length > 0;
+  setText('status', !serverUp ? 'Panel server offline' : live ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
+  $('status').classList.toggle('live', serverUp && live);
+  setText('fps', live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
+  let gap = 0;
+  for (let i = 1; i < frames.length; i++) gap = Math.max(gap, frames[i] - frames[i - 1]);
+  setText('gap', gap ? `${Math.round(gap)} ms` : '–');
+  setText('size', live ? `${frameBytes} bytes` : '–');
+  // SK6812 RGBW draws roughly 20 mA per fully lit channel.
+  setText('amps', `${(out.flat().reduce((a, b) => a + b, 0) / 255 * .02).toFixed(2)} A`);
+  setText('ledOut', `${view.led} of ${LED_COUNT}`);
+  setText('rawValue', raw[view.led - 1].map(Math.round).join(', '));
+  setText('outValue', out[view.led - 1].map(Math.round).join(', '));
+  const waiting = view.source === 'tv' && !live;
+  $('empty').hidden = !waiting;
+  if (waiting) setText('empty', connected.length ? 'The TV is connected but is not sending frames.' : `Waiting for the TV to connect to ${receiver || 'this panel'}.`);
+}
+
+let last = performance.now();
+function tick(now) {
+  if (!frozen) {
+    raw = sources[view.source][1](now / 1000);
+    let target = mapColors(raw, settings);
+    // The finder lights a physical LED, so it skips shift, direction and zones.
+    if (view.source === 'finder') target = target.map((_, i) => i === view.led - 1 ? [0, 0, 0, 255] : [0, 0, 0, 0]);
+    out = smooth(out, target, now - last, settings.smoothing);
+  }
+  last = now;
+  const lit = out.map(toScreen);
+  drawStage(lit);
+  drawStrips(lit);
+  drawReadouts(now);
+  requestAnimationFrame(tick);
+}
+if (!sources[view.source]) view.source = 'scene';
+out = mapColors(raw, settings);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

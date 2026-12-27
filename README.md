@@ -1,1 +1,19 @@
-# afterglow
+# samsung-ambilight
+
+DIY ambilight for a Samsung TV with an SK6812 RGBW strip (81 LEDs along the bottom edge).
+
+## Panel
+
+A browser view of the strip for debugging and tuning colours. It does not send anything to the ESP32.
+
+    node panel/server.mjs
+
+Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
+
+- The panel page is only reachable from this computer.
+- Port 8090 is open to the local network so the TV can stream to it. It accepts the same messages
+  HyperTizen 3.0.7 sends.
+- **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
+- Settings are kept in the browser. **Copy settings** gives them as JSON.
+
+Test: `node panel/test.mjs`
