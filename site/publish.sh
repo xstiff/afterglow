@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the firmware and publishes it with the install page to GitHub Pages (branch gh-pages).
 # firmware/version.txt decides the channel: 1.2.3-beta.4 goes to beta, 1.2.3 to stable and beta.
+# site/publish.sh --page-only publishes changed pages and keeps the firmware that is already there.
 # site/publish.sh --build-only leaves the finished page in site/build.
 set -e
 cd "$(dirname "$0")/.."
@@ -12,6 +13,7 @@ if [ "$1" != --build-only ] && [ -n "$(git status --porcelain --untracked-files=
   echo "Commit your changes first, so the published firmware matches the repo." >&2; exit 1
 fi
 
+[ "$1" = --page-only ] && channels=""
 out=$PWD/site/build
 rm -rf "$out"; mkdir -p "$out"
 # Keep what the other channel already has.
@@ -25,11 +27,13 @@ for channel in $channels; do
   fi
 done
 
+if [ -n "$channels" ]; then
 command -v idf.py >/dev/null || . "${IDF_PATH:-$HOME/esp/esp-idf}/export.sh" >/dev/null
 idf.py -C firmware reconfigure build >/dev/null  # reconfigure picks up a changed version.txt
 idf.py -C firmware merge-bin -o "$out/full.bin" >/dev/null
+fi
 
-cp site/index.html panel/icon.svg "$out"
+cp site/*.html site/style.css panel/icon.svg "$out"
 touch "$out/.nojekyll"
 for channel in $channels; do
   dir=$out/$channel
@@ -57,8 +61,8 @@ for channel in $channels; do
 }
 JSON
 done
-rm "$out/full.bin"
-echo "Built $version for: $channels"
+rm -f "$out/full.bin"
+echo "Built ${channels:+$version for: }${channels:-the pages only}"
 [ "$1" = --build-only ] && exit 0
 
 # One commit that replaces the last, so old builds do not pile up in the repo.
@@ -66,5 +70,7 @@ source=$(git rev-parse --short HEAD)
 export GIT_INDEX_FILE="$(mktemp -d)/index"
 git --work-tree="$out" add -Af .
 tree=$(git write-tree)
-commit=$(git commit-tree "$tree" -m "Afterglow $version, built from $source")
+message="Afterglow $version, built from $source"
+[ -n "$channels" ] || message="Update the pages from $source"
+commit=$(git commit-tree "$tree" -m "$message")
 git push -f origin "$commit:refs/heads/gh-pages"

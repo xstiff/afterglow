@@ -41,6 +41,7 @@ Test: `node panel/test.mjs`
 ## Firmware
 
 **Install it from your browser:** https://xstiff.github.io/afterglow/ (Chrome or Edge on a computer, board connected by USB).
+The [wiring guide](https://xstiff.github.io/afterglow/guide.html) shows how to connect the strip and power supply.
 
 Runs on an ESP32-S3 with at least 8 MB of flash, without WLED or a computer. It receives colours from the TV over UDP,
 works out the LED colours, drives the strip, and hosts the panel. To build it yourself you need ESP-IDF 5.5:
@@ -66,6 +67,6 @@ minute after starting and then every six hours. It installs a newer version by i
 that is turned off in the panel. A version that does not start is replaced by the previous one.
 
 To publish: put the version in `firmware/version.txt` (`0.3.0-beta.1` for beta, `0.3.0` for stable), commit, and run
-`site/publish.sh`. A stable version also goes to the beta channel, so beta users are never behind.
+`site/publish.sh`. For changes to the pages alone, run `site/publish.sh --page-only`. A stable version also goes to the beta channel, so beta users are never behind.
 
 Not done yet: the TV app that sends this format, and Home Assistant.
