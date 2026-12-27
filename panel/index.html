@@ -465,15 +465,20 @@ $('point').onclick = () => tvSession(async (ws, ask) => {
   return `The TV now streams to ${receiver}.\nIt was set to: ${before}`;
 });
 
-// --- Sending to the real strip. Always starts off, so opening the page never lights it. ---
+// --- Sending to the real strip. Off when the page opens, except that guided setup always sends. ---
 const MAX_SEND = 367;
 let sending = false, busy = false, lastSent = 0, sendFailed = false, sentLength = 0;
 $('wledIp').value = view.wledIp;
 $('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(); };
 $('send').checked = false;
-$('send').onchange = () => { sending = $('send').checked; sendFailed = false; sentLength = 0; checkStrip(); if (tour?.at === 1) showStep(false); };
+function setSending(on) {
+  sending = $('send').checked = on;
+  sendFailed = false; sentLength = 0;
+  checkStrip();
+}
+$('send').onchange = () => setSending($('send').checked);
 async function sendStrip(now) {
-  if (!sending || busy || !out.length || out.length > MAX_SEND || now - lastSent < 30) return;
+  if (!sending || busy || !out.length || out.length > MAX_SEND || now - lastSent < (sendFailed ? 1000 : 30)) return;
   busy = true; lastSent = now;
   try {
     // WLED keeps the last colour of LEDs missing from a shorter packet, so keep sending them as off.
@@ -513,17 +518,21 @@ function startTour() {
   const { corner, clockwise, offset } = settings;
   const side = sideOrder(settings)[0];
   tour = {
-    at: 0, before: { ...settings }, clockwise,
+    at: 0, before: { ...settings }, wasSending: sending, clockwise,
     start: offset ? side : corner,
     counts: offset ? [settings[side] - offset, ...sideOrder(settings).slice(1).map(s => settings[s]), offset] : sideOrder(settings).map(s => settings[s]),
     reached: -1, // last stretch the user has got to
   };
   document.body.classList.add('touring');
+  setSending(true);
+  $('send').disabled = true;
   $('tour').hidden = false;
   showStep();
 }
 function endTour(keep) {
   if (!keep) settings = tour.before;
+  $('send').disabled = false;
+  setSending(tour.wasSending);
   tour = null;
   view.setupSeen = true;
   document.body.classList.remove('touring');
@@ -578,9 +587,7 @@ function showStep(focus = true) {
   }
   if (step === 'connect') {
     title = 'Connect the strip';
-    text = 'Turn on Send to strip. The first five LEDs on your strip should blink. Without the strip you can still go through the setup in the preview.';
-    if (!sending) body.append(button('Turn on Send to strip', () => { $('send').click(); showStep(false); }));
-    next = sending ? 'They blink, next' : 'Continue in the preview';
+    text = 'The first five LEDs on your strip should be blinking. If they are not, the message under Send to strip says what is wrong. You can also carry on in the preview only.';
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
     text = 'Press the matching corner or side on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';

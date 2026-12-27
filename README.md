@@ -5,7 +5,8 @@ DIY ambilight for a Samsung TV with an SK6812 RGBW strip.
 ## Panel
 
 A browser view of the strip for debugging and tuning colours. **Send to strip** mirrors it on the real
-LEDs through WLED's UDP realtime mode. It is off each time the page opens, and WLED returns to its own effect about
+LEDs through WLED's UDP realtime mode. It is off when the page opens, but always on
+during guided setup, and WLED returns to its own effect about
 2 seconds after sending stops. No WLED settings are changed.
 
     node panel/server.mjs
