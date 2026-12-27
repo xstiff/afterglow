@@ -35,3 +35,10 @@ To see the raw data coming from the TV, start it with debugging on:
 Every message is then listed under **Raw data** in the panel and, shortened, in the terminal.
 
 Test: `node panel/test.mjs`
+
+## Firmware (in progress)
+
+The goal is for an ESP32-S3 to do everything on its own: receive colours from the TV, calculate, drive the strip and host
+the panel. It will not need WLED or a computer.
+
+`firmware/afterglow.h` is the colour calculation. `node firmware/test.mjs` checks that it gives the same result as the panel.

@@ -1,0 +1,118 @@
+// Afterglow colour calculation for the ESP32. Plain C++ with no Arduino or WLED code and no heap
+// use, so it can be tested on a computer. It must give the same results as panel/leds.mjs;
+// firmware/test.mjs checks that.
+#pragma once
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace afterglow {
+
+constexpr size_t MAX_LEDS = 600;
+
+enum Side : uint8_t { TOP, RIGHT, BOTTOM, LEFT };
+enum Corner : uint8_t { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT };
+
+struct Layout {  // seen from the front
+  uint16_t count[4] = {0, 0, 81, 0};  // by Side
+  float gap[4][2] = {};               // bare cm at the left or top end, then at the right or bottom end
+  float inches = 55;
+  Corner corner = BOTTOM_LEFT;
+  bool clockwise = false;
+  uint16_t offset = 0;                // LEDs between that corner and the first one
+};
+
+struct Colour {
+  float brightness = 80, saturation = 110, gamma = 2.2f, smoothing = 120, blackLevel = 0;
+  float gain[3] = {100, 100, 100};
+  uint16_t group = 1;
+  bool rgbw = true;
+};
+
+struct Spot { Side side; float along; };  // along: 0-1 from the side's left or top end
+struct Rgb { float v[3]; };
+struct Rgbw { float v[4]; };
+
+inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// Fills one spot per LED in strip order. Returns the LED count, or 0 if the layout does not fit.
+inline size_t ledSpots(const Layout& l, Spot* out) {
+  const size_t total = size_t(l.count[0]) + l.count[1] + l.count[2] + l.count[3];
+  if (!total || total > MAX_LEDS) return 0;
+  size_t n = 0;
+  for (int s = 0; s < 4; s++) {
+    const Side side = Side((l.clockwise ? l.corner + s : l.corner + 3 - s) % 4);
+    const bool flat = side == TOP || side == BOTTOM;
+    const float length = l.inches * 2.54f * (flat ? 16 : 9) / sqrtf(16 * 16 + 9 * 9);
+    const float from = fminf(1, l.gap[side][0] / length);
+    const float to = fmaxf(from, 1 - l.gap[side][1] / length);
+    const bool forward = (side == TOP || side == RIGHT) == l.clockwise;
+    for (int i = 0; i < l.count[side]; i++, n++) {
+      const float t = (i + .5f) / l.count[side];
+      out[(n + total - l.offset % total) % total] = {side, from + (to - from) * (forward ? t : 1 - t)};
+    }
+  }
+  return total;
+}
+
+// A frame from the TV app: "AG", version 1, the number of samples on the top, right, bottom and
+// left edge (one byte each), then R G B per sample in that order. Top and bottom run left to
+// right, left and right run top to bottom. The data must outlive the frame.
+struct Frame {
+  static constexpr size_t HEADER = 7;
+  uint8_t count[4] = {};
+  const uint8_t* edge[4] = {};
+
+  bool parse(const uint8_t* data, size_t size) {
+    if (!data || size < HEADER || data[0] != 'A' || data[1] != 'G' || data[2] != 1) return false;
+    const size_t samples = size_t(data[3]) + data[4] + data[5] + data[6];
+    if (!samples || size != HEADER + samples * 3) return false;
+    const uint8_t* next = data + HEADER;
+    for (int s = 0; s < 4; s++) { count[s] = data[3 + s]; edge[s] = next; next += count[s] * 3; }
+    return true;
+  }
+
+  // Colour at a spot, blended between the two nearest samples. Edges without samples are black.
+  Rgb at(const Spot& p) const {
+    Rgb c = {};
+    const int n = count[p.side];
+    if (!n) return c;
+    const float x = clampf(p.along * n - .5f, 0, n - 1);
+    const int i = int(x), j = i + 1 < n ? i + 1 : i;
+    for (int k = 0; k < 3; k++) c.v[k] = edge[p.side][i * 3 + k] * (1 - (x - i)) + edge[p.side][j * 3 + k] * (x - i);
+    return c;
+  }
+};
+
+// raw: one screen colour (0-255) per LED. out: linear LED drive values (0-255).
+inline void mapColors(const Rgb* raw, size_t n, const Colour& s, Rgbw* out) {
+  const size_t group = s.group ? s.group : 1;
+  for (size_t start = 0; start < n; start += group) {
+    const size_t end = start + group < n ? start + group : n;
+    float c[3] = {};
+    for (size_t i = start; i < end; i++) for (int k = 0; k < 3; k++) c[k] += raw[i].v[k] / (end - start);
+
+    Rgbw led = {};
+    if (fmaxf(c[0], fmaxf(c[1], c[2])) > s.blackLevel) {
+      const float luma = .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
+      for (int k = 0; k < 3; k++) {
+        const float v = clampf(luma + (c[k] - luma) * s.saturation / 100, 0, 255);
+        led.v[k] = clampf(255 * powf(v / 255, s.gamma) * (s.brightness / 100) * (s.gain[k] / 100), 0, 255);
+      }
+      if (s.rgbw) {
+        led.v[3] = fminf(led.v[0], fminf(led.v[1], led.v[2]));
+        for (int k = 0; k < 3; k++) led.v[k] -= led.v[3];
+      }
+    }
+    for (size_t i = start; i < end; i++) out[i] = led;
+  }
+}
+
+// Moves now towards target. ms is the time constant, so the speed does not depend on frame rate.
+inline void smooth(Rgbw* now, const Rgbw* target, size_t n, float dtMs, float ms) {
+  const float a = ms <= 0 ? 1 : 1 - expf(-dtMs / ms);
+  for (size_t i = 0; i < n; i++) for (int k = 0; k < 4; k++) now[i].v[k] += (target[i].v[k] - now[i].v[k]) * a;
+}
+
+}  // namespace afterglow
