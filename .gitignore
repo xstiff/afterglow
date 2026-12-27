@@ -3,3 +3,4 @@ node_modules/
 firmware/build/
 firmware/sdkconfig
 firmware/sdkconfig.old
+site/build/

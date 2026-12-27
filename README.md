@@ -40,8 +40,10 @@ Test: `node panel/test.mjs`
 
 ## Firmware
 
-Runs on an ESP32-S3 with 16 MB of flash, without WLED or a computer. It receives colours from the TV over UDP,
-works out the LED colours, drives the strip, and hosts the panel. It needs ESP-IDF 5.5:
+**Install it from your browser:** https://xstiff.github.io/afterglow/ (Chrome or Edge on a computer, board connected by USB).
+
+Runs on an ESP32-S3 with at least 8 MB of flash, without WLED or a computer. It receives colours from the TV over UDP,
+works out the LED colours, drives the strip, and hosts the panel. To build it yourself you need ESP-IDF 5.5:
 
     cd firmware
     . ~/esp/esp-idf/export.sh
@@ -56,5 +58,7 @@ Anyone on your home network can open the panel; there is no login.
 
 The TV sends UDP packets to port 21325: `AG`, a version byte (1), the number of samples on the top, right, bottom and left
 edge (one byte each), then R G B for each sample in that order. Top and bottom run left to right, the sides top to bottom.
+
+`site/publish.sh` builds the committed firmware and publishes it with the install page.
 
 Not done yet: updates over Wi-Fi, the TV app that sends this format, and Home Assistant.
