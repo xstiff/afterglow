@@ -59,6 +59,13 @@ Anyone on your home network can open the panel; there is no login.
 The TV sends UDP packets to port 21325: `AG`, a version byte (1), the number of samples on the top, right, bottom and left
 edge (one byte each), then R G B for each sample in that order. Top and bottom run left to right, the sides top to bottom.
 
-`site/publish.sh` builds the committed firmware and publishes it with the install page.
+### Versions and updates
 
-Not done yet: updates over Wi-Fi, the TV app that sends this format, and Home Assistant.
+The install page has two channels, `stable` and `beta`, each with its files to download. The board checks its channel a
+minute after starting and then every six hours. It installs a newer version by itself while the lights are off, unless
+that is turned off in the panel. A version that does not start is replaced by the previous one.
+
+To publish: put the version in `firmware/version.txt` (`0.3.0-beta.1` for beta, `0.3.0` for stable), commit, and run
+`site/publish.sh`. A stable version also goes to the beta channel, so beta users are never behind.
+
+Not done yet: the TV app that sends this format, and Home Assistant.

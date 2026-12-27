@@ -1,24 +1,45 @@
 #!/bin/sh
-# Builds the firmware and publishes the install page to GitHub Pages (branch gh-pages).
+# Builds the firmware and publishes it with the install page to GitHub Pages (branch gh-pages).
+# firmware/version.txt decides the channel: 1.2.3-beta.4 goes to beta, 1.2.3 to stable and beta.
 # site/publish.sh --build-only leaves the finished page in site/build.
 set -e
 cd "$(dirname "$0")/.."
+version=$(cat firmware/version.txt)
+if echo "$version" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'; then channels="stable beta"
+elif echo "$version" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+'; then channels="beta"
+else echo "firmware/version.txt must look like 1.2.3 or 1.2.3-beta.4" >&2; exit 1; fi
 if [ "$1" != --build-only ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "Commit your changes first, so the published firmware matches the repo." >&2; exit 1
 fi
-command -v idf.py >/dev/null || . "${IDF_PATH:-$HOME/esp/esp-idf}/export.sh" >/dev/null
-idf.py -C firmware build >/dev/null
 
-out=site/build
+out=$PWD/site/build
 rm -rf "$out"; mkdir -p "$out"
+# Keep what the other channel already has.
+git fetch -q origin gh-pages
+for channel in stable beta; do
+  if git cat-file -e "FETCH_HEAD:$channel" 2>/dev/null; then git archive FETCH_HEAD "$channel" | tar -x -C "$out"; fi
+done
+for channel in $channels; do
+  if [ "$1" != --build-only ] && [ -f "$out/$channel/afterglow-$version.bin" ]; then
+    echo "$version is already published. Boards only install a higher version, so raise firmware/version.txt." >&2; exit 1
+  fi
+done
+
+command -v idf.py >/dev/null || . "${IDF_PATH:-$HOME/esp/esp-idf}/export.sh" >/dev/null
+idf.py -C firmware reconfigure build >/dev/null  # reconfigure picks up a changed version.txt
+idf.py -C firmware merge-bin -o "$out/full.bin" >/dev/null
+
 cp site/index.html panel/icon.svg "$out"
-cp firmware/build/bootloader/bootloader.bin firmware/build/partition_table/partition-table.bin \
-   firmware/build/ota_data_initial.bin firmware/build/afterglow.bin "$out"
 touch "$out/.nojekyll"
-version=$(sed -n 's/^static const char\* VERSION = "\(.*\)";/\1/p' firmware/main/main.cpp)
-[ -n "$version" ]
-# Separate parts, so that updating leaves the saved settings between them alone.
-cat > "$out/manifest.json" <<JSON
+for channel in $channels; do
+  dir=$out/$channel
+  rm -rf "$dir"; mkdir "$dir"
+  cp firmware/build/bootloader/bootloader.bin firmware/build/partition_table/partition-table.bin firmware/build/ota_data_initial.bin "$dir"
+  cp firmware/build/afterglow.bin "$dir/afterglow-$version.bin"
+  cp "$out/full.bin" "$dir/afterglow-$version-full.bin"
+  (cd "$dir" && shasum -a 256 *.bin > SHA256SUMS)
+  # Separate parts, so that updating leaves the saved settings between them alone.
+  cat > "$dir/manifest.json" <<JSON
 {
   "name": "Afterglow",
   "version": "$version",
@@ -30,12 +51,14 @@ cat > "$out/manifest.json" <<JSON
       { "path": "bootloader.bin", "offset": 0 },
       { "path": "partition-table.bin", "offset": 32768 },
       { "path": "ota_data_initial.bin", "offset": 61440 },
-      { "path": "afterglow.bin", "offset": 131072 }
+      { "path": "afterglow-$version.bin", "offset": 131072 }
     ]
   }]
 }
 JSON
-echo "Built $version in $out"
+done
+rm "$out/full.bin"
+echo "Built $version for: $channels"
 [ "$1" = --build-only ] && exit 0
 
 # One commit that replaces the last, so old builds do not pile up in the repo.

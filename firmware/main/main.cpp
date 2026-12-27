@@ -7,11 +7,16 @@
 #include "afterglow.h"
 #include "cJSON.h"
 #include "driver/rmt_tx.h"
+#include "esp_app_desc.h"
+#include "esp_crt_bundle.h"
 #include "esp_event.h"
+#include "esp_http_client.h"
 #include "esp_http_server.h"
+#include "esp_https_ota.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -23,7 +28,8 @@
 using namespace afterglow;
 
 static const char* TAG = "afterglow";
-static const char* VERSION = "0.1.0";
+static const char* VERSION = esp_app_get_description()->version;  // from firmware/version.txt
+static const char* UPDATES = "https://xstiff.github.io/afterglow/";
 static constexpr uint16_t TV_PORT = 21325;
 static constexpr int64_t SOURCE_TIMEOUT_US = 2000000;  // go dark this long after the last data
 static constexpr size_t MAX_FRAME = Frame::HEADER + 4 * 255 * 3;
@@ -49,6 +55,12 @@ static uint8_t frameData[MAX_FRAME];     // last colours from the TV
 static size_t frameSize;
 static int64_t frameAt = -SOURCE_TIMEOUT_US;
 static uint32_t frameFrom;               // the TV's address
+
+static std::string channelName = "stable", latest;  // where updates come from, and the version found there
+static bool autoUpdate = true;
+static TaskHandle_t updater;
+static std::atomic<const char*> updateState{"waiting"};  // waiting, checking, current, available, installing, restarting, failed
+static std::atomic<int> updateProgress{0};
 
 static std::atomic<int> tvFps{0}, drawnMa{0}, renderFps{0};
 static std::atomic<bool> outputOk{false};
@@ -135,7 +147,24 @@ static void loadSettings() {
       settingsJson = stored;
     }
   }
+  char channel[8] = "";
+  size = sizeof channel;
+  if (nvs_get_str(nvs, "channel", channel, &size) == ESP_OK && !strcmp(channel, "beta")) channelName = channel;
+  uint8_t automatic = 1;
+  nvs_get_u8(nvs, "auto", &automatic);
+  autoUpdate = automatic;
   nvs_close(nvs);
+}
+
+static esp_err_t storeUpdateChoice(const std::string& channel, bool automatic) {
+  nvs_handle_t nvs;
+  esp_err_t err = nvs_open("afterglow", NVS_READWRITE, &nvs);
+  if (err != ESP_OK) return err;
+  err = nvs_set_str(nvs, "channel", channel.c_str());
+  if (err == ESP_OK) err = nvs_set_u8(nvs, "auto", automatic);
+  if (err == ESP_OK) err = nvs_commit(nvs);
+  nvs_close(nvs);
+  return err;
 }
 
 static esp_err_t storeSettings(const std::string& json) {
@@ -348,10 +377,12 @@ static void startWifi() {
 
 // Keeps trying the home network, and offers the setup network while there is none.
 [[noreturn]] static void watchWifi() {
-  int offline = 0, connected = 0;
+  int offline = 0, connected = 0, seconds = 0;
   if (hasNetwork()) esp_wifi_connect(); else setAccessPoint(true);
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(1000));
+    // It runs and can be reached, so keep this version. Until then a restart brings the previous one back.
+    if (seconds < 20 && (online || apOn) && ++seconds == 20) esp_ota_mark_app_valid_cancel_rollback();
     if (online) {
       offline = 0;
       // Left on while a phone still uses it, and long enough for one to rejoin after a drop.
@@ -365,6 +396,101 @@ static void startWifi() {
     if (offline == 30) setAccessPoint(true);
     // Each try makes the setup network stutter, so try less often while it is on.
     if (hasNetwork() && offline % (apOn ? 30 : 10) == 0) esp_wifi_connect();
+  }
+}
+
+// ---------------------------------------------------------------- updates
+
+enum : uint32_t { CHECK = 1, INSTALL = 2 };
+
+static esp_http_client_config_t download(const std::string& url) {
+  esp_http_client_config_t c = {};
+  c.url = url.c_str();
+  c.crt_bundle_attach = esp_crt_bundle_attach;
+  c.timeout_ms = 15000;
+  c.buffer_size = 2048;
+  c.keep_alive_enable = true;
+  return c;
+}
+
+// The version published in a channel, or empty when that cannot be read.
+static std::string publishedVersion(const std::string& channel) {
+  const std::string url = UPDATES + channel + "/manifest.json";
+  const esp_http_client_config_t c = download(url);
+  esp_http_client_handle_t client = esp_http_client_init(&c);
+  char body[2048] = "";
+  std::string version;
+  if (client && esp_http_client_open(client, 0) == ESP_OK && esp_http_client_fetch_headers(client) >= 0 && esp_http_client_get_status_code(client) == 200) {
+    const int n = esp_http_client_read_response(client, body, sizeof body - 1);
+    cJSON* j = n > 0 ? cJSON_Parse(body) : nullptr;
+    version = text(j, "version");
+    cJSON_Delete(j);
+  }
+  if (client) esp_http_client_cleanup(client);
+  unsigned parts[4];
+  return parseVersion(version.c_str(), parts) ? version : "";
+}
+
+static bool install(const std::string& channel, const std::string& version) {
+  const std::string url = UPDATES + channel + "/afterglow-" + version + ".bin";
+  const esp_http_client_config_t http = download(url);
+  esp_https_ota_config_t c = {};
+  c.http_config = &http;
+  esp_https_ota_handle_t ota = nullptr;
+  if (esp_https_ota_begin(&c, &ota) != ESP_OK) return false;
+  esp_app_desc_t found;
+  bool ok = esp_https_ota_get_img_desc(ota, &found) == ESP_OK && !strcmp(found.project_name, "afterglow") && version == found.version;
+  const int size = esp_https_ota_get_image_size(ota);
+  esp_err_t err = ESP_FAIL;
+  while (ok && (err = esp_https_ota_perform(ota)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
+    if (size > 0) updateProgress = int(int64_t(esp_https_ota_get_image_len_read(ota)) * 100 / size);
+  }
+  if (!ok || err != ESP_OK || !esp_https_ota_is_complete_data_received(ota)) {
+    esp_https_ota_abort(ota);
+    return false;
+  }
+  return esp_https_ota_finish(ota) == ESP_OK;  // also checks the image's own checksum
+}
+
+// True for a version that was installed before but did not start.
+static bool brokeBefore(const std::string& version) {
+  const esp_partition_t* bad = esp_ota_get_last_invalid_partition();
+  esp_app_desc_t found;
+  return bad && esp_ota_get_partition_description(bad, &found) == ESP_OK && version == found.version;
+}
+
+static void update(void*) {
+  constexpr int MINUTE = 60000;
+  int wait = MINUTE;
+  while (true) {
+    uint32_t asked = 0;
+    xTaskNotifyWait(0, UINT32_MAX, &asked, pdMS_TO_TICKS(wait));
+    wait = MINUTE;
+    if (!online) { if (asked) updateState = "failed"; continue; }
+    std::string channel;
+    bool automatic, busy;
+    {
+      Guard g;
+      const int64_t t = esp_timer_get_time();
+      channel = channelName;
+      automatic = autoUpdate;
+      busy = t - directAt < SOURCE_TIMEOUT_US || t - frameAt < SOURCE_TIMEOUT_US;
+    }
+    updateState = "checking";
+    const std::string version = publishedVersion(channel);
+    { Guard g; latest = version; }
+    if (version.empty()) { updateState = "failed"; wait = 10 * MINUTE; continue; }
+    if (!newerVersion(version.c_str(), VERSION)) { updateState = "current"; wait = 6 * 60 * MINUTE; continue; }
+    updateState = "available";
+    wait = 10 * MINUTE;  // soon again, in case the lights are only in use right now
+    if (!(asked & INSTALL) && (!automatic || busy || brokeBefore(version))) continue;
+    ESP_LOGI(TAG, "installing %s from %s", version.c_str(), channel.c_str());
+    updateProgress = 0;
+    updateState = "installing";
+    if (!install(channel, version)) { ESP_LOGE(TAG, "update failed"); updateState = "failed"; continue; }
+    updateState = "restarting";
+    vTaskDelay(pdMS_TO_TICKS(1500));  // so the panel can show it
+    esp_restart();
   }
 }
 
@@ -447,6 +573,15 @@ static esp_err_t getInfo(httpd_req_t* r) {
     char address[16] = "";
     if (frameFrom) inet_ntoa_r(frameFrom, address, sizeof address);
     cJSON_AddStringToObject(j, "tv", address);
+  }
+  cJSON* u = cJSON_AddObjectToObject(j, "update");
+  cJSON_AddStringToObject(u, "state", updateState.load());
+  cJSON_AddNumberToObject(u, "progress", updateProgress);
+  {
+    Guard g;
+    cJSON_AddStringToObject(u, "channel", channelName.c_str());
+    cJSON_AddBoolToObject(u, "auto", autoUpdate);
+    cJSON_AddStringToObject(u, "latest", latest.c_str());
   }
   cJSON* w = cJSON_AddObjectToObject(j, "wifi");
   wifi_config_t sta = {};
@@ -556,6 +691,23 @@ static esp_err_t postWifi(httpd_req_t* r) {
   return ESP_OK;
 }
 
+// { channel, auto } to change them, and { install: true } to install now. Always checks again.
+static esp_err_t postUpdate(httpd_req_t* r) {
+  std::string body;
+  if (!fromPanel(r) || !readBody(r, body, 256)) return ESP_OK;
+  cJSON* j = cJSON_Parse(body.c_str());
+  const std::string channel = text(j, "channel");
+  const bool automatic = flag(j, "auto", true), now = flag(j, "install", false);
+  cJSON_Delete(j);
+  if (channel != "stable" && channel != "beta") return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Unknown channel");
+  bool same;
+  { Guard g; same = channel == channelName && automatic == autoUpdate; }
+  if (!same && storeUpdateChoice(channel, automatic) != ESP_OK) return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save");
+  { Guard g; channelName = channel; autoUpdate = automatic; }
+  xTaskNotify(updater, now ? INSTALL : CHECK, eSetBits);
+  return done(r);
+}
+
 static void startWeb() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.max_uri_handlers = 12;
@@ -577,6 +729,7 @@ static void startWeb() {
   on("/api/frame", HTTP_GET, getFrame);
   on("/api/networks", HTTP_GET, getNetworks);
   on("/api/wifi", HTTP_POST, postWifi);
+  on("/api/update", HTTP_POST, postUpdate);
   on("/strip", HTTP_POST, postStrip);
 }
 
@@ -590,6 +743,7 @@ extern "C" void app_main() {
   lock = xSemaphoreCreateMutex();
   loadSettings();
   startWifi();
+  xTaskCreate(update, "update", 10240, nullptr, 3, &updater);
   startWeb();
   xTaskCreatePinnedToCore(render, "render", 6144, nullptr, 10, nullptr, 1);
   xTaskCreate(receiveFrames, "tv", 4096, nullptr, 8, nullptr);

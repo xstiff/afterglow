@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 namespace afterglow {
@@ -143,6 +144,23 @@ inline size_t pack(const Rgbw* leds, size_t n, const Strip& strip, uint8_t* out)
     if (strip.white) *next++ = uint8_t(clampf(leds[i].v[3], 0, 255) + .5f);
   }
   return next - out;
+}
+
+// Versions are 1.2.3 or 1.2.3-beta.4. A beta comes before the release with the same number.
+inline bool parseVersion(const char* text, unsigned (&v)[4]) {
+  char again[48];
+  v[3] = ~0u;
+  const int n = sscanf(text, "%u.%u.%u-beta.%u", &v[0], &v[1], &v[2], &v[3]);
+  if (n < 3) return false;
+  if (n == 4) snprintf(again, sizeof again, "%u.%u.%u-beta.%u", v[0], v[1], v[2], v[3]);
+  else snprintf(again, sizeof again, "%u.%u.%u", v[0], v[1], v[2]);
+  return !strcmp(text, again);  // it ends up in a web address, so nothing else may follow
+}
+inline bool newerVersion(const char* candidate, const char* current) {
+  unsigned a[4], b[4];
+  if (!parseVersion(candidate, a) || !parseVersion(current, b)) return false;
+  for (int i = 0; i < 4; i++) if (a[i] != b[i]) return a[i] > b[i];
+  return false;
 }
 
 }  // namespace afterglow

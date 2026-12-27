@@ -176,6 +176,13 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
         </form>
       </details>
     </section>
+    <section class="card on-board-only" id="updateCard">
+      <h2>Updates</h2>
+      <p class="hint" id="updateLog" role="status" style="margin: 0 0 12px"></p>
+      <label class="field">Channel<select id="channel"><option value="stable">Stable</option><option value="beta">Beta, newest features first</option></select></label>
+      <label class="check" style="margin-bottom: 12px"><input id="autoUpdate" type="checkbox">Install updates automatically while the lights are off</label>
+      <div class="actions"><button id="checkUpdate">Check now</button><button class="primary" id="installUpdate" hidden>Install</button></div>
+    </section>
     <section class="card" id="sendCard">
       <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
       <div id="wledFields">
@@ -634,8 +641,10 @@ events.addEventListener('frame', e => decode(JSON.parse(e.data).image).catch(() 
 async function pollBoard() {
   const info = await getJson('/api/info');
   serverUp = info !== null;
+  if (info && info.version !== board.version) return location.reload(); // updated: load the new panel
   if (info) { board = info; receiver = `${info.wifi.address ?? '192.168.4.1'}, port ${info.tvPort}`; connected = info.source === 'tv' ? [info.tv] : []; }
   showWifi();
+  showUpdate();
   setTimeout(pollBoard, 1000);
 }
 async function pollFrame() {
@@ -653,6 +662,30 @@ async function pollFrame() {
   } catch { edges = null; }
   setTimeout(pollFrame, wait);
 }
+function showUpdate() {
+  const u = board.update, working = ['checking', 'installing', 'restarting'].includes(u.state);
+  setText('updateLog', `Version ${board.version}. ` + ({
+    waiting: 'Checks for updates about a minute after starting.', checking: 'Checking…', current: `This is the newest ${u.channel} version.`,
+    available: `${u.latest} is available.`, installing: `Installing ${u.latest}, ${u.progress}%. Keep the power on.`, restarting: 'Restarting with the new version…',
+    failed: 'The last check or update did not work. It tries again by itself.' }[u.state] ?? ''));
+  if (document.activeElement !== $('channel')) $('channel').value = u.channel;
+  $('autoUpdate').checked = u.auto;
+  $('checkUpdate').disabled = $('channel').disabled = $('autoUpdate').disabled = working;
+  $('installUpdate').hidden = u.state !== 'available';
+}
+async function sendUpdate(change = {}) {
+  const { channel, auto } = board.update;
+  let ok = false;
+  try { ok = (await fetch('/api/update', { method: 'POST', body: JSON.stringify({ channel, auto, ...change }) })).ok; } catch { /* shown below */ }
+  if (!ok) return setText('updateLog', 'Afterglow did not accept that. Try again.');
+  Object.assign(board.update, change, { state: 'checking' });
+  $('channel').blur();
+  showUpdate();
+}
+$('channel').onchange = () => sendUpdate({ channel: $('channel').value });
+$('autoUpdate').onchange = () => sendUpdate({ auto: $('autoUpdate').checked });
+$('checkUpdate').onclick = () => sendUpdate();
+$('installUpdate').onclick = () => sendUpdate({ install: true });
 let wifiTried = 0; // when the user last pressed Connect
 function showWifi() {
   const w = board.wifi, gated = document.body.classList.contains('need-wifi');

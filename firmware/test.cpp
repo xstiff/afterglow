@@ -8,7 +8,15 @@ using namespace afterglow;
 
 static float num() { float v = 0; if (scanf("%f", &v) != 1) v = 0; return v; }
 
+static bool versionsOk() {
+  const char* order[] = {"0.1.9", "0.2.0-beta.2", "0.2.0-beta.10", "0.2.0", "0.2.1-beta.1", "0.10.0", "1.0.0"};
+  for (int i = 0; i < 7; i++) for (int j = 0; j < 7; j++) if (newerVersion(order[i], order[j]) != (i > j)) return false;
+  for (const char* bad : {"", "9", "9.9", "9.9.9/../x", "9.9.9-beta", "9.9.9-rc.1", "9.9.9 ", "-1.0.0"}) if (newerVersion(bad, "0.0.1")) return false;
+  return true;
+}
+
 int main() {
+  if (!versionsOk()) { fprintf(stderr, "version order is wrong\n"); return 1; }
   static Spot spots[MAX_LEDS];
   static Rgb raw[MAX_LEDS];
   static Rgbw target[MAX_LEDS], now[MAX_LEDS];
