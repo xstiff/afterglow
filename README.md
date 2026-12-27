@@ -15,6 +15,7 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
   HyperTizen 3.0.7 sends.
 - **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
 - **LEDs on each side** sets the strip layout. Change a number and that side lights up; the white LED marks its end.
+- **First LED** is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner and distance.
 - Settings are kept in the browser. **Copy settings** gives them as JSON.
 
 To see the raw data coming from the TV, start it with debugging on:

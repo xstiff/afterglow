@@ -29,7 +29,8 @@ for (const [corner, [cx, cy]] of Object.entries(corners)) for (const clockwise o
   assert.equal(cross > 0, clockwise); // y points down, so positive is clockwise
 }
 assert.ok(ledPositions(LAYOUT)[0].x < .01 && ledPositions(LAYOUT)[80].x > .99);
-assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[5], ledPositions(LAYOUT)[0]);
+assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[0], ledPositions(LAYOUT)[5]);
+assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[80], ledPositions(LAYOUT)[4]);
 assert.deepEqual(ledPositions({ ...LAYOUT, bottom: 0 }), []);
 
 // Receiver: a fake TV streams in, the panel's event stream must carry it out

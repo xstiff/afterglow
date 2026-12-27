@@ -5,7 +5,7 @@ export const DEFAULTS = {
 };
 
 // Seen from the front. The strip starts at `corner` and runs `clockwise` or not.
-// offset moves the start along the strip, for one that does not begin at a corner.
+// offset is how many LEDs past that corner the first one sits.
 export const LAYOUT = {
   top: 0, right: 0, bottom: 81, left: 0, corner: 'bottom-left', clockwise: false, offset: 0,
 };
@@ -32,7 +32,7 @@ export function ledPositions(layout) {
     }
   }
   const n = flat.length;
-  return flat.map((_, i) => flat[(((i - layout.offset) % n) + n) % n]);
+  return flat.map((_, i) => flat[(i + layout.offset) % n]);
 }
 
 const clamp = (v, lo = 0, hi = 255) => Math.min(hi, Math.max(lo, v));

@@ -108,11 +108,13 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
       <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is white: it should sit right at the corner.</p>
       <div id="sides"></div>
       <div class="row"><span>Total</span><output id="total"></output></div>
-      <label class="field">First LED, seen from the front<select id="corner">
+      <h2 style="margin-top: 16px">First LED</h2>
+      <button id="pickFirst" aria-pressed="false" style="width: 100%; margin-bottom: 12px">Pick on the TV picture</button>
+      <label class="field">Count from corner (seen from the front)<select id="corner">
         <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
         <option value="top-left">Top left</option><option value="top-right">Top right</option></select></label>
-      <label class="field">Direction<select id="clockwise"><option value="false">Counterclockwise</option><option value="true">Clockwise</option></select></label>
-      <div class="row"><label for="offset">Shift start</label><output id="offsetOut"></output><input id="offset" type="range" min="-60" max="60"></div>
+      <label class="field">Strip runs<select id="clockwise"><option value="false">Counterclockwise</option><option value="true">Clockwise</option></select></label>
+      <div class="row"><label for="offset">Distance past that corner</label><output id="offsetOut"></output><input id="offset" type="range" min="0"></div>
     </section>
     <section class="card">
       <h2>Adjust</h2>
@@ -217,7 +219,11 @@ $('copy').onclick = async () => {
 // --- Layout ---
 const sideName = side => side[0].toUpperCase() + side.slice(1);
 function layoutChanged(side) {
+  const count = sideOrder(settings).reduce((sum, s) => sum + settings[s], 0);
+  settings.offset = Math.max(0, Math.min(count - 1, settings.offset));
   leds = ledPositions(settings);
+  $('offset').max = Math.max(0, count - 1);
+  $('offset').value = settings.offset;
   out = null; // the LED count may differ, so do not smooth from old values
   view.led = Math.max(1, Math.min(leds.length, view.led));
   $('led').max = Math.max(1, leds.length);
@@ -252,10 +258,34 @@ for (const [side, color] of Object.entries(SIDE_COLORS)) {
 }
 $('corner').value = settings.corner;
 $('clockwise').value = String(settings.clockwise);
-$('offset').value = settings.offset;
 $('corner').onchange = () => { settings.corner = $('corner').value; layoutChanged(null); };
 $('clockwise').onchange = () => { settings.clockwise = $('clockwise').value === 'true'; layoutChanged(null); };
 $('offset').oninput = () => { settings.offset = Number($('offset').value); layoutChanged(null); };
+let picking = false;
+const setPicking = on => {
+  picking = on;
+  $('pickFirst').textContent = on ? 'Click the first LED on the picture' : 'Pick on the TV picture';
+  $('pickFirst').setAttribute('aria-pressed', on);
+  $('stage').style.cursor = on ? 'crosshair' : '';
+};
+$('pickFirst').onclick = () => setPicking(!picking);
+$('stage').onclick = e => {
+  if (!picking || !leds.length) return;
+  const box = $('stage').getBoundingClientRect();
+  const distance = ([x, y]) => Math.hypot(e.clientX - box.left - x, e.clientY - box.top - y);
+  const clicked = ledPoints.reduce((best, p, i) => distance(p) < distance(ledPoints[best]) ? i : best, 0);
+  // Count from the corner where the clicked side begins, so the distance stays short.
+  const side = leds[clicked].side;
+  const at = ledPositions({ ...settings, offset: 0 }).findIndex(p => p.x === leds[clicked].x && p.y === leds[clicked].y);
+  const order = sideOrder(settings);
+  let before = 0;
+  for (const s of order) { if (s === side) break; before += settings[s]; }
+  settings.corner = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].find(corner => sideOrder({ ...settings, corner })[0] === side);
+  settings.offset = at - before;
+  $('corner').value = settings.corner;
+  setPicking(false);
+  layoutChanged(null);
+};
 
 $('led').oninput = () => { view.led = Number($('led').value); save(); };
 const pick = e => {
@@ -377,11 +407,14 @@ function fit(canvas) {
 }
 const css = c => `rgb(${c.map(Math.round).join(' ')})`;
 
+let ledPoints = []; // where each LED is drawn, for clicking
 const small = new OffscreenCanvas(48, 27).getContext('2d');
 function drawStage(lit) {
   const [g, w, h] = fit($('stage'));
   const tvW = Math.min(w * .66, h * .62 * 16 / 9), tvH = tvW * 9 / 16, x = (w - tvW) / 2, y = (h - tvH) / 2;
   const at = leds.map(p => [x - 5 + p.x * (tvW + 10), y - 5 + p.y * (tvH + 10)]);
+
+  ledPoints = at;
 
   g.save();
   g.globalCompositeOperation = 'lighter';
@@ -417,6 +450,21 @@ function drawStage(lit) {
     g.fillStyle = css(lit[i].map(v => Math.max(v, 26)));
     g.fillRect(cx - (flat ? long : 4) / 2, cy - (flat ? 4 : long) / 2, flat ? long : 4, flat ? 4 : long);
   });
+  if (leds.length) {
+    // "1" next to the first LED, with an arrow the way the strip runs
+    const [fx, fy] = at[0], side = leds[0].side;
+    const [nx, ny] = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side];
+    const turn = settings.clockwise ? 1 : -1, dx = -ny * turn, dy = nx * turn;
+    const mx = fx + nx * 20, my = fy + ny * 20;
+    g.fillStyle = g.strokeStyle = '#f7f8f8'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(mx, my, 9, 0, 7); g.fill();
+    g.beginPath();
+    g.moveTo(mx + dx * 12, my + dy * 12); g.lineTo(mx + dx * 30, my + dy * 30);
+    g.moveTo(mx + dx * 24 + nx * 5, my + dy * 24 + ny * 5); g.lineTo(mx + dx * 30, my + dy * 30); g.lineTo(mx + dx * 24 - nx * 5, my + dy * 24 - ny * 5);
+    g.stroke();
+    g.fillStyle = '#010102'; g.font = '600 12px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('1', mx, my + .5);
+  }
   if (view.source === 'layout') {
     g.fillStyle = '#d0d6e0'; g.font = '13px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const spot = { top: [.5, .1], bottom: [.5, .9], left: [.1, .5], right: [.9, .5] };
