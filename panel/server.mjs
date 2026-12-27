@@ -1,12 +1,17 @@
 // Ambilight debug panel. Speaks enough of the WebSocket protocol for the
 // HyperTizen TV service to stream to it. No dependencies: node panel/server.mjs
+import dgram from 'node:dgram';
 import http from 'node:http';
+import { isIPv4 } from 'node:net';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 const TV_PORT = Number(process.env.TV_PORT || 8090); // open to the LAN, the TV connects here
 const UI_PORT = Number(process.env.UI_PORT || 8091); // this computer only
+const WLED_PORT = Number(process.env.WLED_PORT || 21324); // WLED's UDP realtime port
+const WLED_MAX_LEDS = 367; // most that fit in one DRGBW packet
+const WLED_TIMEOUT = 2; // seconds without data before WLED goes back to its own effect
 const MAX_MESSAGE = 1 << 20;
 const DEBUG = process.env.DEBUG === 'true'; // log everything the TV sends
 
@@ -91,8 +96,47 @@ tv.on('upgrade', (req, socket, head) => {
   readFrames(socket, head, from);
 });
 
+// --- Sending to WLED ---
+const udp = dgram.createSocket('udp4');
+udp.on('error', error => console.error('WLED send failed:', error.message));
+const isLocalAddress = ip => isIPv4(ip) && /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(ip);
+
+async function sendToStrip(req, res, ip) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > WLED_MAX_LEDS * 4) return res.writeHead(413).end();
+    chunks.push(chunk);
+  }
+  if (!size || size % 4) return res.writeHead(400).end();
+  // DRGBW: protocol 3, timeout, then R G B W per LED
+  udp.send(Buffer.concat([Buffer.from([3, WLED_TIMEOUT]), ...chunks]), WLED_PORT, ip, error => res.writeHead(error ? 502 : 204).end());
+}
+
+async function wledInfo(res, ip) {
+  let info = { online: false };
+  try {
+    const r = await (await fetch(`http://${ip}/json/info`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json();
+    info = { online: true, leds: Number(r.leds?.count), live: r.live === true };
+  } catch { /* reported as offline */ }
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(info));
+}
+
+const hosts = [`localhost:${UI_PORT}`, `127.0.0.1:${UI_PORT}`];
 const files = { '/': ['index.html', 'text/html'], '/leds.mjs': ['leds.mjs', 'text/javascript'] };
 const ui = http.createServer(async (req, res) => {
+  // Only this page may use the server, not other websites open in the browser.
+  const origin = req.headers.origin;
+  if (!hosts.includes(req.headers.host) || (origin && !hosts.some(h => origin === `http://${h}`))) return res.writeHead(403).end();
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/strip' || url.pathname === '/wled') {
+    const ip = url.searchParams.get('ip') ?? '';
+    if (!isLocalAddress(ip)) return res.writeHead(400).end();
+    if (url.pathname === '/wled') return wledInfo(res, ip);
+    if (req.method !== 'POST' || !origin) return res.writeHead(403).end();
+    return sendToStrip(req, res, ip).catch(() => res.destroy());
+  }
   if (req.url === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     viewers.add(res);

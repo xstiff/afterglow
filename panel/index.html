@@ -104,6 +104,11 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
   </div>
   <div class="col">
     <section class="card">
+      <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
+      <label class="field">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
+      <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
+    </section>
+    <section class="card">
       <h2>LEDs on each side</h2>
       <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is white: it should sit right at the corner.</p>
       <div id="sides"></div>
@@ -136,7 +141,7 @@ import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositio
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
 let settings = load('settings', { ...DEFAULTS, ...LAYOUT });
-const view = load('view', { source: 'scene', tvIp: '192.168.10.129', led: 41 });
+const view = load('view', { source: 'scene', tvIp: '192.168.10.129', wledIp: '192.168.10.141', led: 41 });
 const save = () => { localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
 
 const BLACK = [0, 0, 0];
@@ -394,6 +399,39 @@ $('point').onclick = () => tvSession(async (ws, ask) => {
   return `The TV now streams to ${receiver}.\nIt was set to: ${before}`;
 });
 
+// --- Sending to the real strip. Always starts off, so opening the page never lights it. ---
+const MAX_SEND = 367;
+let sending = false, busy = false, lastSent = 0, sendFailed = false;
+$('wledIp').value = view.wledIp;
+$('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(); };
+$('send').checked = false;
+$('send').onchange = () => { sending = $('send').checked; sendFailed = false; checkStrip(); };
+async function sendStrip(now) {
+  if (!sending || busy || !out.length || out.length > MAX_SEND || now - lastSent < 30) return;
+  busy = true; lastSent = now;
+  try {
+    const r = await fetch(`/strip?ip=${encodeURIComponent(view.wledIp)}`, { method: 'POST', body: Uint8Array.from(out.flat(), v => Math.round(v)) });
+    sendFailed = !r.ok;
+  } catch { sendFailed = true; }
+  busy = false;
+}
+async function checkStrip() {
+  if (!sending) return setText('wledLog', 'Off. The strip is not being controlled from here.');
+  let info;
+  try { info = await (await fetch(`/wled?ip=${encodeURIComponent(view.wledIp)}`)).json(); } catch { info = null; }
+  if (!sending) return;
+  const n = leds.length;
+  setText('wledLog', !info ? 'Check the WLED address. It must be a local one, such as 192.168.10.141.'
+    : !info.online ? `Nothing is answering at ${view.wledIp}. Check that the ESP32 is powered on and on Wi-Fi.`
+    : n > MAX_SEND ? `This layout has ${n} LEDs. Sending works up to ${MAX_SEND}.`
+    : sendFailed ? 'Sending failed.'
+    : n > info.leds ? `WLED is set up for ${info.leds} LEDs, so the last ${n - info.leds} in this layout will not light. Raise the length in WLED's LED settings.`
+    : info.live ? `Live. WLED is set up for ${info.leds} LEDs.`
+    : 'WLED is online but is not showing the data yet.');
+}
+setInterval(checkStrip, 3000);
+checkStrip();
+
 // --- Drawing ---
 function fit(canvas) {
   const ratio = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
@@ -521,16 +559,17 @@ function tick(now) {
     sample = sources[view.source][1](now / 1000);
     raw = leds.map(p => sample(p.x, p.y));
     let target = mapColors(raw, settings);
-    // These two light physical LEDs directly, without colour adjustments or smoothing.
+    // These two light physical LEDs directly: brightness applies, other adjustments and smoothing do not.
     const direct = view.source === 'finder' || view.source === 'layout';
-    if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? [0, 0, 0, 255] : [0, 0, 0, 0]);
+    if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? [0, 0, 0, 255 * settings.brightness / 100] : [0, 0, 0, 0]);
     if (view.source === 'layout') target = leds.map(p => {
-      const level = !activeSide || p.side === activeSide ? 1 : .08;
+      const level = (!activeSide || p.side === activeSide ? 1 : .08) * settings.brightness / 100;
       return p.last ? [0, 0, 0, 255 * level] : [...SIDE_COLORS[p.side].map(v => v * level), 0];
     });
     out = direct ? target : smooth(out, target, now - last, settings.smoothing);
   }
   last = now;
+  sendStrip(now);
   const lit = out.map(toScreen);
   drawStage(lit);
   drawStrips(lit);

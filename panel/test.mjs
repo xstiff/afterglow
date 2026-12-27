@@ -1,5 +1,6 @@
 // node panel/test.mjs
 import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +36,7 @@ assert.deepEqual(ledPositions({ ...LAYOUT, bottom: 0 }), []);
 
 // Receiver: a fake TV streams in, the panel's event stream must carry it out
 const server = spawn(process.execPath, [fileURLToPath(new URL('server.mjs', import.meta.url))],
-  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091', DEBUG: 'true' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091', DEBUG: 'true', WLED_PORT: '18092' }, stdio: ['ignore', 'pipe', 'inherit'] });
 const watchdog = setTimeout(() => { server.kill(); console.error('timed out'); process.exit(1); }, 10000);
 try {
   await new Promise(ready => {
@@ -80,6 +81,21 @@ try {
   seen = '';
   tv.end(); // drops without a WebSocket close, like a TV being switched off
   await until('"sources":[]');
+
+  // Strip output: a fake WLED must get one DRGBW packet, and only from the panel's own page
+  const wled = dgram.createSocket('udp4');
+  await new Promise(r => wled.bind(18092, '127.0.0.1', r));
+  const post = (ip, body, origin) => fetch(`http://127.0.0.1:18091/strip?ip=${ip}`, { method: 'POST', body, headers: origin ? { Origin: origin } : {} }).then(r => r.status);
+  const own = 'http://127.0.0.1:18091', pixels = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]);
+  const packet = new Promise(r => wled.once('message', r));
+  assert.equal(await post('127.0.0.1', pixels, own), 204);
+  assert.deepEqual([...await packet], [3, 2, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(await post('127.0.0.1', pixels, 'http://evil.example'), 403);
+  assert.equal(await post('127.0.0.1', pixels), 403);
+  assert.equal(await post('8.8.8.8', pixels, own), 400);
+  assert.equal(await post('127.0.0.1', Buffer.alloc(3), own), 400);
+  assert.equal(await post('127.0.0.1', Buffer.alloc(368 * 4), own), 413);
+  wled.close();
   console.log('ok');
 } finally { clearTimeout(watchdog); server.kill(); }
 process.exit(0);

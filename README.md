@@ -4,7 +4,9 @@ DIY ambilight for a Samsung TV with an SK6812 RGBW strip.
 
 ## Panel
 
-A browser view of the strip for debugging and tuning colours. It does not send anything to the ESP32.
+A browser view of the strip for debugging and tuning colours. **Send to strip** mirrors it on the real
+LEDs through WLED's UDP realtime mode. It is off each time the page opens, and WLED returns to its own effect about
+2 seconds after sending stops. No WLED settings are changed.
 
     node panel/server.mjs
 
@@ -16,6 +18,7 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
 - **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
 - **LEDs on each side** sets the strip layout. Change a number and that side lights up; the white LED marks its end.
 - **First LED** is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner and distance.
+- Keep the panel's tab visible while sending. Browsers pause hidden tabs, which stops the light.
 - Settings are kept in the browser. **Copy settings** gives them as JSON.
 
 To see the raw data coming from the TV, start it with debugging on:
