@@ -128,6 +128,7 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
     <section class="card" id="sendCard">
       <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
       <label class="field">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
+      <div class="actions" style="margin-bottom: 12px"><button id="checkWled">Check connection</button></div>
       <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
     </section>
     <section class="card">
@@ -469,7 +470,8 @@ $('point').onclick = () => tvSession(async (ws, ask) => {
 const MAX_SEND = 367;
 let sending = false, busy = false, lastSent = 0, sendFailed = false, sentLength = 0;
 $('wledIp').value = view.wledIp;
-$('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(); };
+$('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(true); };
+$('checkWled').onclick = () => checkStrip(true);
 $('send').checked = false;
 function setSending(on) {
   sending = $('send').checked = on;
@@ -490,21 +492,26 @@ async function sendStrip(now) {
   } catch { sendFailed = true; }
   busy = false;
 }
-async function checkStrip() {
-  if (!sending) return setText('wledLog', 'Off. The strip is not being controlled from here.');
+let checks = 0;
+// asked: the user wants an answer now, even when nothing is being sent
+async function checkStrip(asked = false) {
+  const check = ++checks;
+  if (asked) setText('wledLog', `Checking ${view.wledIp}…`);
+  else if (!sending) return setText('wledLog', 'Off. The strip is not being controlled from here.');
   let info;
   try { info = await (await fetch(`/wled?ip=${encodeURIComponent(view.wledIp)}`)).json(); } catch { info = null; }
-  if (!sending) return;
+  if (check !== checks) return; // a newer check has started
   const n = leds.length;
   setText('wledLog', !info ? 'Check the WLED address. It must be a local one, such as 192.168.10.141.'
     : !info.online ? `Nothing is answering at ${view.wledIp}. Check that the ESP32 is powered on and on Wi-Fi.`
     : n > MAX_SEND ? `This layout has ${n} LEDs. Sending works up to ${MAX_SEND}.`
     : sendFailed ? 'Sending failed.'
     : n > info.leds ? `WLED is set up for ${info.leds} LEDs, so the last ${n - info.leds} in this layout will not light. Raise the length in WLED's LED settings.`
+    : !sending ? `Connected. WLED answers at ${view.wledIp} and is set up for ${info.leds} LEDs.`
     : info.live ? `Live. WLED is set up for ${info.leds} LEDs.`
     : 'WLED is online but is not showing the data yet.');
 }
-setInterval(checkStrip, 3000);
+setInterval(() => { if (sending) checkStrip(); }, 3000);
 checkStrip();
 
 // --- Guided setup ---
