@@ -43,6 +43,12 @@ canvas { display: block; width: 100%; }
 #counts input { width: 100%; min-width: 0; border: 0; padding: 0; text-align: center; font: 600 15px/1 inherit; font-family: inherit; color: var(--ink); background: transparent; appearance: textfield; }
 #counts input::-webkit-inner-spin-button { appearance: none; }
 #counts > div:focus-within { outline: 2px solid var(--chip); outline-offset: 1px; }
+#gapFields { width: 100%; max-width: 480px; }
+#gapRows > div { display: grid; grid-template-columns: 1fr auto 60px auto 60px; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 13px; }
+#gapRows > div[hidden] { display: none; }
+#gapRows label { color: var(--muted); }
+#gapRows span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--chip); }
+#gapFields input, #tourBody #gapFields input { width: 100%; font: inherit; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; }
 #strips { height: 132px; cursor: crosshair; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; }
 dt { font-size: 12px; color: var(--subtle); }
@@ -157,6 +163,12 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
       <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is green: it should sit right at the corner.</p>
       <div id="sides"></div>
       <div class="row"><span>Total</span><output id="total"></output></div>
+      <div id="gapHome"><div id="gapFields">
+        <h2 style="font-size: 14px; margin: 16px 0 4px">Gaps without LEDs</h2>
+        <p class="hint" style="margin: 0 0 12px">Distance from each edge of the screen to where the LEDs begin and end.</p>
+        <div id="gapRows"></div>
+        <label class="field" style="grid-template-columns: 1fr 72px; align-items: center">Screen size in inches<input id="inches" type="number" min="20" max="120"></label>
+      </div></div>
       <h2 style="margin-top: 16px">Start and direction</h2>
       <button id="pickFirst" aria-pressed="false" style="width: 100%; margin-bottom: 12px">Pick on the TV picture</button>
       <label class="field">Starts at corner (seen from the front)<select id="corner">
@@ -180,7 +192,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
   </div>
 </main>
 <script type="module">
-import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, stretches, layoutFromStretches, cornerBefore } from '/leds.mjs';
+import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, sideLength, covered, stretches, layoutFromStretches, cornerBefore } from '/leds.mjs';
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
@@ -285,6 +297,11 @@ function layoutChanged(side) {
   $('total').textContent = `${leds.length} LEDs`;
   $('offsetOut').textContent = `${settings.offset} LEDs`;
   for (const s of Object.keys(SIDE_COLORS)) if (document.activeElement !== $(`n-${s}`)) $(`n-${s}`).value = settings[s];
+  for (const { side: s, row, inputs } of gapRows) {
+    row.hidden = !settings[s];
+    inputs.forEach((input, i) => { if (document.activeElement !== input) input.value = settings.gaps[s][i]; });
+  }
+  if (document.activeElement !== inchesInput) inchesInput.value = settings.inches;
   sideOrder(settings).forEach((s, i) => { $(`n-${s}`).parentElement.style.order = i; });
   if (side !== undefined) {
     activeSide = side;
@@ -292,6 +309,32 @@ function layoutChanged(side) {
     save();
   }
 }
+const layoutEdited = () => tour ? layoutChanged() : layoutChanged(null);
+const gapRows = ['top', 'right', 'bottom', 'left'].map(side => {
+  const row = document.createElement('div');
+  row.style.setProperty('--chip', `rgb(${SIDE_COLORS[side].join(' ')})`);
+  row.append(Object.assign(document.createElement('span'), { textContent: sideName(side) }));
+  const ends = side === 'top' || side === 'bottom' ? ['left', 'right'] : ['top', 'bottom'];
+  const inputs = ends.map((end, i) => {
+    const input = Object.assign(document.createElement('input'), { type: 'number', id: `gap-${side}-${end}`, min: 0, step: .5, ariaLabel: `Gap in centimetres at the ${end} of the ${side} side` });
+    input.oninput = () => {
+      const cm = Math.max(0, Math.min(sideLength(side, settings.inches), Number(input.value) || 0));
+      settings.gaps = { ...settings.gaps, [side]: settings.gaps[side].map((old, k) => k === i ? cm : old) };
+      layoutEdited();
+    };
+    input.onblur = () => { input.value = settings.gaps[side][i]; };
+    row.append(Object.assign(document.createElement('label'), { textContent: `${sideName(end)} cm`, htmlFor: input.id }), input);
+    return input;
+  });
+  $('gapRows').append(row);
+  return { side, row, inputs };
+});
+const inchesInput = $('inches');
+inchesInput.oninput = () => {
+  const n = Number(inchesInput.value);
+  if (n >= 20 && n <= 120) { settings.inches = n; layoutEdited(); }
+};
+inchesInput.onblur = () => { inchesInput.value = settings.inches; };
 $('sides').style.display = 'grid';
 for (const [side, color] of Object.entries(SIDE_COLORS)) {
   const row = Object.assign(document.createElement('div'), { className: 'side' });
@@ -582,7 +625,7 @@ const sum = list => list.reduce((a, b) => a + b, 0);
 const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
 const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
 const TEST_LEDS = 15; // lit before any side has been counted
-const tourSteps = () => ['connect', 'start', 'count', 'colours', 'walk'];
+const tourSteps = () => ['connect', 'start', 'count', 'gaps', 'colours', 'walk'];
 
 function startTour() {
   const { corner, clockwise, offset } = settings;
@@ -607,6 +650,7 @@ function endTour(keep) {
   tour = null;
   view.setupSeen = true;
   $('sendCard').append($('wledFields'));
+  $('gapHome').append($('gapFields'));
   document.body.classList.remove('touring', 'checking');
   $('tour').hidden = true;
   $('corner').value = settings.corner;
@@ -620,7 +664,8 @@ function applyTour() {
   // Before the counting step, stand in some LEDs so the preview can show start and direction.
   let counts = tour.counts;
   if (tour.at <= tourSteps().indexOf('start')) counts = CORNERS.includes(tour.start) ? [TEST_LEDS] : [TEST_LEDS, 0, 0, 0, TEST_LEDS];
-  Object.assign(settings, layoutFromStretches(tour.start, tour.clockwise, counts));
+  const { gaps, inches } = settings;
+  Object.assign(settings, layoutFromStretches(tour.start, tour.clockwise, counts), { gaps, inches });
   layoutChanged();
 }
 // A new start or direction changes which side comes when, so the counts move with their sides.
@@ -659,7 +704,9 @@ function showStep(focus = true) {
   const steps = tourSteps(), step = steps[tour.at], body = $('tourBody');
   const sides = stretches(tour.start, tour.clockwise);
   let title, text, next = 'Next';
-  $('sendCard').append($('wledFields')); // lent to the first step, see below
+  // Fields lent to a step go home before the step is redrawn
+  $('sendCard').append($('wledFields'));
+  $('gapHome').append($('gapFields'));
   body.replaceChildren();
   document.body.classList.toggle('checking', step === 'connect');
   if (step === 'connect') {
@@ -675,7 +722,7 @@ function showStep(focus = true) {
     body.append(Object.assign(document.createElement('strong'), { textContent: `Starts at ${place} and goes ${heading(side, tour.clockwise)} along the ${side}.` }));
   } else if (step === 'count') {
     title = 'How many LEDs are on each side?';
-    text = 'Fill in the numbers on the TV picture. The green LEDs should sit right at the corners of your TV. Start with the side where LED 1 is and follow the arrow, because each side moves the ones after it. Use 0 for a side without LEDs.';
+    text = 'Fill in the numbers on the TV picture. The green LEDs should be the first and last LED of each side, next to the corners. If the strip stops before a corner, that is fine: you set the gap in the next step. Start with the side where LED 1 is and follow the arrow, because each side moves the ones after it. Use 0 for a side without LEDs.';
     if (tour.counts.length === 5) {
       const corner = spaced(endCorner(sides[0], tour.clockwise));
       const label = Object.assign(document.createElement('label'), { textContent: `LEDs from LED 1 to the ${corner} corner`, className: 'field' });
@@ -685,7 +732,12 @@ function showStep(focus = true) {
       body.append(label);
       text += ' LED 1 and the last LED are green too, and should meet.';
     }
-    next = 'All corners line up, next';
+    next = 'The green LEDs are right, next';
+  } else if (step === 'gaps') {
+    title = 'Does the strip stop before the corners?';
+    text = 'Measure from the edge of the screen to the first and last LED on each side, in centimetres. For example, 10 on the left and 15 on the right. Leave 0 where the strip reaches the corner. The preview should look like your TV.';
+    body.append($('gapFields'));
+    next = 'The preview matches, next';
   } else if (step === 'colours') {
     title = 'Double check: sides';
     text = 'Each side should be one solid colour, the same as in the preview: bottom red, right pink, top blue, left yellow. If the sides are right but the colours are not, change the colour order in WLED under LED settings.';
@@ -755,7 +807,7 @@ function tourLight(t) {
   }
   else if (step === 'start') { run(TEST_LEDS, 8); mark(0); }
   else if (step === 'colours') sides.forEach((_, i) => paint(i, 1));
-  else if (step === 'count') {
+  else if (step === 'count' || step === 'gaps') {
     sides.forEach((side, i) => paint(i, !tour.side ? .25 : side === tour.side ? .5 : .1));
     sides.forEach((_, i) => { if (tour.counts[i]) { mark(from(i)); mark(from(i) + tour.counts[i] - 1); } });
   }
@@ -817,9 +869,10 @@ function drawStage(lit) {
   g.strokeStyle = '#34343a';
   g.strokeRect(x, y, tvW, tvH);
 
+  const spans = Object.fromEntries(Object.keys(SIDE_COLORS).map(side => [side, covered(side, settings)]));
   leds.forEach((p, i) => {
     const flat = p.side === 'top' || p.side === 'bottom';
-    const long = Math.max(1, (flat ? tvW : tvH) / settings[p.side] * .7), [cx, cy] = at[i];
+    const long = Math.max(1, (flat ? tvW : tvH) * (spans[p.side][1] - spans[p.side][0]) / settings[p.side] * .7), [cx, cy] = at[i];
     g.fillStyle = css(lit[i].map(v => Math.max(v, 26)));
     g.fillRect(cx - (flat ? long : 4) / 2, cy - (flat ? 4 : long) / 2, flat ? long : 4, flat ? 4 : long);
   });

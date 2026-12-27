@@ -8,7 +8,18 @@ export const DEFAULTS = {
 // offset is how many LEDs past that corner the first one sits.
 export const LAYOUT = {
   top: 0, right: 0, bottom: 81, left: 0, corner: 'bottom-left', clockwise: false, offset: 0,
+  inches: 55,
+  // Bare centimetres at the ends of each side: [left, right] or [top, bottom].
+  gaps: { top: [0, 0], right: [0, 0], bottom: [0, 0], left: [0, 0] },
 };
+// Length in cm of a side of a 16:9 screen
+export const sideLength = (side, inches) => inches * 2.54 * (side === 'top' || side === 'bottom' ? 16 : 9) / Math.hypot(16, 9);
+// The part of a side the strip covers, as 0-1 from its left or top end
+export function covered(side, { gaps, inches }) {
+  const [before, after] = gaps[side].map(cm => cm / sideLength(side, inches));
+  const from = Math.min(1, before);
+  return [from, Math.max(from, 1 - after)];
+}
 export const MAX_PER_SIDE = 300;
 
 const AROUND = ['top', 'right', 'bottom', 'left'];
@@ -24,9 +35,10 @@ export function sideOrder({ corner, clockwise }) {
 export function ledPositions(layout) {
   const flat = [];
   for (const side of sideOrder(layout)) {
+    const [from, to] = covered(side, layout);
     for (let i = 0; i < layout[side]; i++) {
       const t = (i + .5) / layout[side];
-      const along = (side === 'top' || side === 'right') === layout.clockwise ? t : 1 - t;
+      const along = from + (to - from) * ((side === 'top' || side === 'right') === layout.clockwise ? t : 1 - t);
       const [x, y] = { top: [along, 0], bottom: [along, 1], left: [0, along], right: [1, along] }[side];
       flat.push({ side, x, y, last: i === layout[side] - 1 });
     }
@@ -45,10 +57,8 @@ export function stretches(start, clockwise) {
   return [...sideOrder({ corner: cornerBefore(start, clockwise), clockwise }), start];
 }
 
-// ponytail: LEDs are spread evenly over a whole side, so a strip that covers only part of a
-// side is drawn stretched. Add a start and end position per side if that is ever needed.
 export function layoutFromStretches(start, clockwise, counts) {
-  const layout = { top: 0, right: 0, bottom: 0, left: 0, clockwise };
+  const layout = { ...LAYOUT, bottom: 0, clockwise };
   const sides = stretches(start, clockwise);
   sides.forEach((side, i) => { layout[side] += counts[i] ?? 0; });
   layout.corner = cornerBefore(sides[0], clockwise);

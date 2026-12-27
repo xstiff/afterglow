@@ -22,7 +22,7 @@ assert.deepEqual(toScreen([0, 0, 0, 255]), [255, 255, 255]);
 assert.deepEqual(sideOrder(LAYOUT), ['bottom', 'right', 'top', 'left']);
 const corners = { 'top-left': [0, 0], 'top-right': [1, 0], 'bottom-right': [1, 1], 'bottom-left': [0, 1] };
 for (const [corner, [cx, cy]] of Object.entries(corners)) for (const clockwise of [true, false]) {
-  const p = ledPositions({ top: 40, right: 20, bottom: 40, left: 20, corner, clockwise, offset: 0 });
+  const p = ledPositions({ ...LAYOUT, top: 40, right: 20, bottom: 40, left: 20, corner, clockwise });
   assert.equal(p.length, 120);
   assert.ok(Math.hypot(p[0].x - cx, p[0].y - cy) < .03, `${corner} starts at its corner`);
   p.forEach((a, i) => { const b = p[(i + 1) % 120]; assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < .06, `${corner} ${clockwise} ${i}`); });
@@ -33,6 +33,15 @@ assert.ok(ledPositions(LAYOUT)[0].x < .01 && ledPositions(LAYOUT)[80].x > .99);
 assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[0], ledPositions(LAYOUT)[5]);
 assert.deepEqual(ledPositions({ ...LAYOUT, offset: 5 })[80], ledPositions(LAYOUT)[4]);
 assert.deepEqual(ledPositions({ ...LAYOUT, bottom: 0 }), []);
+
+// Gaps: 10 cm bare at the left and 15 cm at the right of a 55 inch screen, 121.8 cm wide
+for (const clockwise of [false, true]) {
+  const p = ledPositions({ ...LAYOUT, clockwise, gaps: { ...LAYOUT.gaps, bottom: [10, 15] } });
+  const xs = p.map(led => led.x * 121.76).sort((a, b) => a - b);
+  assert.ok(xs[0] > 10 && xs[0] < 11 && xs[80] < 106.8 && xs[80] > 105.8);
+  assert.equal(p[0].x < p[80].x, !clockwise);
+}
+assert.ok(ledPositions({ ...LAYOUT, gaps: { ...LAYOUT.gaps, bottom: [900, 900] } }).every(led => led.x >= 0 && led.x <= 1));
 
 // Guided setup: each counted stretch must land on its own side, for every start and direction
 for (const start of [...Object.keys(corners), 'top', 'right', 'bottom', 'left']) for (const clockwise of [true, false]) {
