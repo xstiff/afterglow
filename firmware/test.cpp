@@ -24,6 +24,10 @@ int main() {
     s.brightness = num(); s.saturation = num(); s.gamma = num(); s.smoothing = num(); s.blackLevel = num();
     for (float& g : s.gain) g = num();
     s.group = uint16_t(num()); s.rgbw = num() != 0;
+    Strip strip;
+    strip.white = s.rgbw; strip.channelMa = num(); strip.limitMa = num();
+    const char* orders[] = {"GRB", "RGB", "BRG", "RBG", "BGR", "GBR"};
+    strcpy(strip.order, orders[int(num())]);
     const float dt = num();
     const size_t size = size_t(num());
     std::unique_ptr<uint8_t[]> data(new uint8_t[size]);
@@ -37,10 +41,15 @@ int main() {
     mapColors(raw, n, s, target);
     memset(now, 0, sizeof now);
     smooth(now, target, n, dt, s.smoothing);
+    const float ma = limitPower(now, n, strip);
+    static uint8_t wire[MAX_LEDS * 4];
+    const size_t bytes = pack(now, n, strip, wire);
     busy += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - began).count();
     leds += n;
     printf("%zu", n);
     for (size_t i = 0; i < n; i++) for (float v : now[i].v) printf(" %.4f", v);
+    printf(" %.3f", ma);
+    for (size_t i = 0; i < bytes; i++) printf(" %d", wire[i]);
     puts("");
   }
   fprintf(stderr, "%ld LEDs, %.0f us\n", leds, busy);

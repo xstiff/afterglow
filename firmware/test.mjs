@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ledPositions, mapColors, smooth } from '../panel/leds.mjs';
+import { ledPositions, limitPower, mapColors, smooth, ORDERS, STRIPS } from '../panel/leds.mjs';
 
 let seed = 7; // fixed, so a failure can be repeated
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -26,7 +26,7 @@ const good = Array.from({ length: 300 }, (_, i) => {
     brightness: int(0, 100), saturation: int(0, 200), gamma: 1 + random() * 2, smoothing: i % 3 ? int(1, 1000) : 0, blackLevel: int(0, 64),
     red: int(0, 100), green: int(0, 100), blue: int(0, 100), group: int(1, 9), rgbw: random() < .5,
   };
-  return { count, gaps, inches: int(32, 85), corner: int(0, 3), clockwise: random() < .5, offset: int(0, total - 1), s, dt: int(1, 100), data: [65, 71, 1, ...samples, ...pixels] };
+  return { count, gaps, inches: int(32, 85), corner: int(0, 3), clockwise: random() < .5, offset: int(0, total - 1), strip: Object.keys(STRIPS)[s.rgbw ? 0 : int(1, 3)], limitMa: int(100, 4000), order: int(0, 5), s, dt: int(1, 100), data: [65, 71, 1, ...samples, ...pixels] };
 });
 const withData = data => ({ ...good[0], data });
 const frame = good[0].data;
@@ -37,7 +37,7 @@ const cases = [...good, ...bad, tooLong];
 const input = [cases.length, ...cases.flatMap(c => [
   ...c.count, ...c.gaps.flat(), c.inches, c.corner, Number(c.clockwise), c.offset,
   c.s.brightness, c.s.saturation, c.s.gamma, c.s.smoothing, c.s.blackLevel, c.s.red, c.s.green, c.s.blue, c.s.group, Number(c.s.rgbw),
-  c.dt, c.data.length, ...c.data,
+  STRIPS[c.strip].ma, c.limitMa, c.order, c.dt, c.data.length, ...c.data,
 ])].join(' ');
 
 // The panel's answer: sample the same edges, then use its own code
@@ -52,7 +52,7 @@ function expected(c) {
     return [0, 1, 2].map(k => c.data[start + i * 3 + k] * (1 - x + i) + c.data[start + j * 3 + k] * (x - i));
   });
   const target = mapColors(raw, c.s);
-  return smooth(target.map(() => [0, 0, 0, 0]), target, c.dt, c.s.smoothing);
+  return limitPower(smooth(target.map(() => [0, 0, 0, 0]), target, c.dt, c.s.smoothing), c);
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'afterglow-'));
@@ -66,12 +66,17 @@ try {
 
   let worst = 0;
   good.forEach((c, i) => {
-    const [n, ...values] = lines[i].split(' ').map(Number), want = expected(c).flat();
+    const [n, ...values] = lines[i].split(' ').map(Number), { leds, ma } = expected(c), want = leds.flat();
     assert.equal(n, want.length / 4, `case ${i}: LED count`);
     want.forEach((v, k) => { worst = Math.max(worst, Math.abs(v - values[k])); });
     assert.ok(worst < .25, `case ${i}: differs by ${worst}`);
+    assert.ok(Math.abs(values[want.length] - ma) < .1 && ma <= Math.max(c.limitMa, n) + .001, `case ${i}: current`);
+    const wire = values.slice(want.length + 1);
+    const bytes = leds.flatMap(led => [...[...ORDERS[c.order]].map(k => led['RGB'.indexOf(k)]), ...(c.s.rgbw ? [led[3]] : [])]);
+    assert.equal(wire.length, bytes.length, `case ${i}: bytes on the wire`);
+    bytes.forEach((v, k) => assert.ok(Math.abs(wire[k] - v) <= .51, `case ${i}: wire byte ${k}`));
   });
   bad.forEach((_, i) => assert.equal(lines[good.length + i], 'bad frame', `bad frame ${i} was accepted`));
-  assert.equal(lines.at(-1), '0', 'a layout over the limit gives no LEDs');
+  assert.equal(lines.at(-1), '0 0.000', 'a layout over the limit gives no LEDs');
   console.log(`ok, ${good.length} layouts, largest difference ${worst.toFixed(4)} of 255`);
 } finally { rmSync(dir, { recursive: true }); }

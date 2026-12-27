@@ -50,6 +50,8 @@ canvas { display: block; width: 100%; }
 #gapRows label { color: var(--muted); }
 #gapRows span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--chip); }
 #gapFields input, #tourBody #gapFields input { width: 100%; font: inherit; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; }
+#stripFields { width: 100%; max-width: 480px; }
+#stripFields input, #tourBody #stripFields input { width: 100%; font: inherit; text-align: left; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 #strips { height: 132px; cursor: crosshair; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; }
 dt { font-size: 12px; color: var(--subtle); }
@@ -158,6 +160,18 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
       <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
       </div>
     </section>
+    <section class="card" id="stripHome">
+      <h2>LED strip type and power</h2>
+      <div id="stripFields">
+        <div class="actions" style="margin-bottom: 12px"><button id="copyWled">Copy from WLED</button></div>
+        <p class="hint" id="copyLog" role="status" style="margin: 0 0 12px"></p>
+        <label class="field">Strip type<select id="stripType"></select></label>
+        <label class="field">Data pin on the ESP32-S3<select id="pin"></select></label>
+        <label class="field">Colour order<select id="order"></select></label>
+        <label class="field">Power limit in amps<input id="limit" type="number" min="0.1" max="60" step="0.1"></label>
+        <p class="hint" style="margin: 0">Set the limit a little below what your power supply gives, for example 3.2 for a 4 A supply. The limit works now. The pin and colour order are for Afterglow's own firmware; WLED keeps using its own.</p>
+      </div>
+    </section>
     <section class="card">
       <h2>LEDs on each side</h2>
       <button id="startTour" class="primary" style="width: 100%; margin-bottom: 12px">Start guided setup</button>
@@ -193,11 +207,11 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
   </div>
 </main>
 <script type="module">
-import { DEFAULTS, LAYOUT, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, sideLength, covered, stretches, layoutFromStretches, cornerBefore } from '/leds.mjs';
+import { DEFAULTS, LAYOUT, HARDWARE, STRIPS, ORDERS, limitPower, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, sideLength, covered, stretches, layoutFromStretches, cornerBefore } from '/leds.mjs';
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
-let settings = load('settings', { ...DEFAULTS, ...LAYOUT });
+let settings = load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
 const view = load('view', { source: 'scene', tvIp: '192.168.10.129', wledIp: '192.168.10.141', led: 41 });
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const spaced = name => name.replace('-', ' ');
@@ -207,7 +221,7 @@ const save = () => { if (!tour) localStorage.setItem('settings', JSON.stringify(
 const BLACK = [0, 0, 0];
 let leds = ledPositions(settings);
 let picture = null; // last frame from the TV: { w, h, data }
-let raw = [], out = null, sample = () => BLACK, frozen = false;
+let raw = [], out = null, glow = null, power = { ma: 0, scale: 1 }, sample = () => BLACK, frozen = false;
 let receiver = '', connected = [], frames = [], frameBytes = 0;
 
 // --- Colour sources ---
@@ -283,6 +297,47 @@ $('copy').onclick = async () => {
   $('copy').textContent = done;
   setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 1500);
 };
+// --- Strip type and power ---
+const PINS = [
+  ...[1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 47, 48].map(n => [n, '']),
+  ...[0, 3, 45, 46].map(n => [n, 'read at startup, avoid']),
+  ...[33, 34, 35, 36, 37].map(n => [n, 'taken by memory on some boards']),
+  ...[43, 44].map(n => [n, 'serial port']),
+];
+const option = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+$('stripType').append(...Object.entries(STRIPS).map(([id, strip]) => option(id, strip.name)));
+$('pin').append(option('', 'Not set'), ...PINS.map(([n, note]) => option(n, note ? `GPIO ${n} (${note})` : `GPIO ${n}`)));
+$('order').append(...ORDERS.map(o => option(o, o)));
+function showStrip() {
+  $('stripType').value = settings.strip;
+  $('pin').value = settings.pin ?? '';
+  $('order').value = settings.order;
+  if (document.activeElement !== $('limit')) $('limit').value = settings.limitMa / 1000;
+}
+$('stripType').onchange = () => { settings.strip = $('stripType').value; settings.order = STRIPS[settings.strip].order; showStrip(); save(); };
+$('pin').onchange = () => { settings.pin = $('pin').value === '' ? null : Number($('pin').value); save(); };
+$('order').onchange = () => { settings.order = $('order').value; save(); };
+$('limit').oninput = () => { const a = Number($('limit').value); if (a >= .1 && a <= 60) { settings.limitMa = Math.round(a * 1000); save(); } };
+$('limit').onblur = showStrip;
+$('copyWled').onclick = async () => {
+  const say = (text, ok) => { $('copyLog').textContent = text; $('copyLog').style.color = ok === undefined ? '' : ok ? '#4cc26a' : '#ff7b72'; };
+  say(`Reading from ${view.wledIp}…`);
+  let found;
+  try { found = await (await fetch(`/wledcfg?ip=${encodeURIComponent(view.wledIp)}`)).json(); } catch { found = { ok: false }; }
+  if (!found.ok) return say(`Could not read the settings from ${view.wledIp}. WLED is offline, or its settings are locked with a PIN.`, false);
+  const type = STRIPS[settings.strip].wled === found.type ? settings.strip : Object.keys(STRIPS).find(id => STRIPS[id].wled === found.type);
+  const notes = [];
+  if (type) settings.strip = type; else notes.push('Its strip type is not supported here, so choose the type yourself.');
+  if (PINS.some(([n]) => n === found.pin)) settings.pin = found.pin; else notes.push(`Pin ${found.pin} is not usable on an ESP32-S3.`);
+  if (ORDERS[found.order]) settings.order = ORDERS[found.order];
+  if (found.limitMa) settings.limitMa = found.limitMa; else notes.push('WLED has no power limit set, so check the one here.');
+  if (found.strips > 1) notes.push(`WLED has ${found.strips} outputs. Only the first was copied.`);
+  showStrip();
+  save();
+  say(['Copied from WLED.', ...notes].join(' '), !notes.length);
+};
+showStrip();
+
 // --- Layout ---
 const sideName = side => side[0].toUpperCase() + side.slice(1);
 function layoutChanged(side) {
@@ -291,7 +346,7 @@ function layoutChanged(side) {
   leds = ledPositions(settings);
   $('offset').max = Math.max(0, count - 1);
   $('offset').value = settings.offset;
-  out = null; // the LED count may differ, so do not smooth from old values
+  glow = null; // the LED count may differ, so do not smooth from old values
   view.led = Math.max(1, Math.min(leds.length, view.led));
   $('led').max = Math.max(1, leds.length);
   $('led').value = view.led;
@@ -626,7 +681,7 @@ const sum = list => list.reduce((a, b) => a + b, 0);
 const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
 const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
 const TEST_LEDS = 15; // lit before any side has been counted
-const tourSteps = () => ['connect', 'start', 'count', 'gaps', 'colours', 'walk'];
+const tourSteps = () => ['connect', 'strip', 'start', 'count', 'gaps', 'colours', 'walk'];
 
 function startTour() {
   const { corner, clockwise, offset } = settings;
@@ -646,12 +701,14 @@ function startTour() {
 }
 function endTour(keep) {
   if (!keep) settings = tour.before;
+  showStrip();
   $('send').disabled = false;
   setSending(tour.wasSending);
   tour = null;
   view.setupSeen = true;
   $('sendCard').append($('wledFields'));
   $('gapHome').append($('gapFields'));
+  $('stripHome').append($('stripFields'));
   document.body.classList.remove('touring', 'checking');
   $('tour').hidden = true;
   $('corner').value = settings.corner;
@@ -708,6 +765,7 @@ function showStep(focus = true) {
   // Fields lent to a step go home before the step is redrawn
   $('sendCard').append($('wledFields'));
   $('gapHome').append($('gapFields'));
+  $('stripHome').append($('stripFields'));
   body.replaceChildren();
   document.body.classList.toggle('checking', step === 'connect');
   if (step === 'connect') {
@@ -715,6 +773,10 @@ function showStep(focus = true) {
     text = 'The rest of the setup lights your real LEDs, so WLED has to work first. When it does, the first five LEDs blink red, then green, then blue. If the colours come in another order, change the colour order in WLED under LED settings before you go on.';
     body.append($('wledFields'), Object.assign(document.createElement('ul'), { id: 'health' }));
     next = 'They blink correctly, next';
+  } else if (step === 'strip') {
+    title = 'What strip do you have?';
+    text = 'Copy the settings from WLED if it is already set up, or choose them yourself. The power limit keeps the strip from drawing more than your power supply can give.';
+    body.append($('stripFields'));
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
     text = 'Press the matching corner or side on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';
@@ -802,7 +864,7 @@ function tourLight(t) {
   const run = (length, speed) => { const head = Math.floor(t * speed) % length; for (let k = 0; k < 4; k++) if (head >= k) mark(head - k, .3 ** k); };
   const paint = (i, by) => { for (let k = from(i); k < from(i) + tour.counts[i]; k++) if (light[k]) light[k] = [...SIDE_COLORS[sides[i]].map(v => v * level * by), 0]; };
 
-  if (step === 'connect') {
+  if (step === 'connect' || step === 'strip') {
     const channel = Math.floor(t) % 3; // red, green, blue, one second each
     if (t % 1 < .7) for (let i = 0; i < 5; i++) light[i] = [0, 1, 2, 3].map(k => k === channel ? 255 * level : 0);
   }
@@ -942,8 +1004,7 @@ function drawReadouts(now) {
   for (let i = 1; i < frames.length; i++) gap = Math.max(gap, frames[i] - frames[i - 1]);
   setText('gap', gap ? `${Math.round(gap)} ms` : '–');
   setText('size', live ? `${frameBytes} bytes` : '–');
-  // SK6812 RGBW draws roughly 20 mA per fully lit channel.
-  setText('amps', `${(out.flat().reduce((a, b) => a + b, 0) / 255 * .02).toFixed(2)} A`);
+  setText('amps', `${(power.ma / 1000).toFixed(2)} of ${settings.limitMa / 1000} A${power.scale < 1 ? `, dimmed to ${Math.round(power.scale * 100)}%` : ''}`);
   setText('ledOut', leds.length ? `${view.led} of ${leds.length}, ${leds[view.led - 1].side}` : 'No LEDs');
   setText('rawValue', raw[view.led - 1]?.map(Math.round).join(', ') ?? '–');
   setText('outValue', out[view.led - 1]?.map(Math.round).join(', ') ?? '–');
@@ -957,11 +1018,11 @@ function tick(now) {
   if (tour) {
     sample = () => BLACK;
     raw = leds.map(() => BLACK);
-    out = tourLight(now / 1000);
-  } else if (!frozen || !out) {
+    glow = tourLight(now / 1000);
+  } else if (!frozen || !glow) {
     sample = sources[view.source][1](now / 1000);
     raw = leds.map(p => sample(p.x, p.y));
-    let target = mapColors(raw, settings);
+    let target = mapColors(raw, { ...settings, rgbw: settings.rgbw && STRIPS[settings.strip].white });
     // These two light physical LEDs directly: brightness applies, other adjustments and smoothing do not.
     const direct = view.source === 'finder' || view.source === 'layout';
     if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? marker(settings.brightness / 100) : [0, 0, 0, 0]);
@@ -969,9 +1030,11 @@ function tick(now) {
       const level = (!activeSide || p.side === activeSide ? 1 : .08) * settings.brightness / 100;
       return p.last ? marker(level) : [...SIDE_COLORS[p.side].map(v => v * level), 0];
     });
-    out = direct ? target : smooth(out, target, now - last, settings.smoothing);
+    glow = direct ? target : smooth(glow, target, now - last, settings.smoothing);
   }
   last = now;
+  power = limitPower(glow, settings);
+  out = power.leds;
   sendStrip(now);
   const lit = out.slice(0, leds.length).map(toScreen);
   drawStage(lit);

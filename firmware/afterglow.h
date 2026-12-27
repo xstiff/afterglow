@@ -34,6 +34,14 @@ struct Spot { Side side; float along; };  // along: 0-1 from the side's left or 
 struct Rgb { float v[3]; };
 struct Rgbw { float v[4]; };
 
+struct Strip {
+  uint8_t pin = 0;
+  bool white = true;        // has a white LED, sent after the other three
+  char order[4] = "GRB";    // order the chip expects its colours in
+  float channelMa = 20;     // current of one fully lit colour channel
+  float limitMa = 850;      // most the whole strip may draw
+};
+
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // Fills one spot per LED in strip order. Returns the LED count, or 0 if the layout does not fit.
@@ -113,6 +121,28 @@ inline void mapColors(const Rgb* raw, size_t n, const Colour& s, Rgbw* out) {
 inline void smooth(Rgbw* now, const Rgbw* target, size_t n, float dtMs, float ms) {
   const float a = ms <= 0 ? 1 : 1 - expf(-dtMs / ms);
   for (size_t i = 0; i < n; i++) for (int k = 0; k < 4; k++) now[i].v[k] += (target[i].v[k] - now[i].v[k]) * a;
+}
+
+// Dims all LEDs evenly when they would draw more than the limit. Returns the current in mA.
+inline float limitPower(Rgbw* leds, size_t n, const Strip& strip) {
+  const float idle = n * 1.0f;  // each chip draws about 1 mA even when dark
+  float wanted = 0;
+  for (size_t i = 0; i < n; i++) for (float v : leds[i].v) wanted += v;
+  wanted *= strip.channelMa / 255;
+  if (wanted <= 0 || idle + wanted <= strip.limitMa) return idle + wanted;
+  const float scale = fmaxf(0, strip.limitMa - idle) / wanted;
+  for (size_t i = 0; i < n; i++) for (float& v : leds[i].v) v *= scale;
+  return idle + wanted * scale;
+}
+
+// Bytes to send down the data wire. out needs 4 bytes per LED, 3 without white. Returns the size.
+inline size_t pack(const Rgbw* leds, size_t n, const Strip& strip, uint8_t* out) {
+  uint8_t* next = out;
+  for (size_t i = 0; i < n; i++) {
+    for (int k = 0; k < 3; k++) *next++ = uint8_t(clampf(leds[i].v[strip.order[k] == 'R' ? 0 : strip.order[k] == 'G' ? 1 : 2], 0, 255) + .5f);
+    if (strip.white) *next++ = uint8_t(clampf(leds[i].v[3], 0, 255) + .5f);
+  }
+  return next - out;
 }
 
 }  // namespace afterglow

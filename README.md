@@ -21,6 +21,8 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
 - **Stream to this panel** changes the address stored in the TV service. The previous address is shown afterwards.
 - **Start guided setup** checks that WLED works, then lights the strip step by step to find the first LED, the direction and the count on each
   side, then checks sides and direction. It opens by itself the first time. Nothing is saved until the last step.
+- **LED strip type and power** holds the strip type, data pin, colour order and a power limit. **Copy from WLED** reads
+  them from a running WLED. The power limit applies to everything the panel sends.
 - **LEDs on each side** sets the strip layout. Change a number and that side lights up; the green LED marks its end.
 - **Gaps without LEDs** are the bare centimetres at each end of a side, so colours come from the part of the screen
   the LEDs really sit behind.

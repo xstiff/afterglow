@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 const TV_PORT = Number(process.env.TV_PORT || 8090); // open to the LAN, the TV connects here
 const UI_PORT = Number(process.env.UI_PORT || 8091); // this computer only
 const WLED_PORT = Number(process.env.WLED_PORT || 21324); // WLED's UDP realtime port
+const WLED_HTTP = Number(process.env.WLED_HTTP || 80);
 const WLED_MAX_LEDS = 367; // most that fit in one DRGBW packet
 const WLED_TIMEOUT = 2; // seconds without data before WLED goes back to its own effect
 const MAX_MESSAGE = 1 << 20;
@@ -114,13 +115,32 @@ async function sendToStrip(req, res, ip) {
   udp.send(Buffer.concat([Buffer.from([3, WLED_TIMEOUT]), ...chunks]), WLED_PORT, ip, error => res.writeHead(error ? 502 : 204).end());
 }
 
+const askWled = async (ip, path) =>
+  (await fetch(`http://${ip}:${WLED_HTTP}${path}`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json();
+const sendJson = (res, data) =>
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(data));
+
+// The strip settings from WLED's configuration, and nothing else from it
+async function wledConfig(res, ip) {
+  let found = { ok: false };
+  try {
+    const { led } = (await askWled(ip, '/json/cfg')).hw;
+    const [first] = led.ins;
+    found = {
+      ok: true, strips: led.ins.length, pin: Number(first.pin[0]), type: Number(first.type),
+      order: Number(first.order) & 15, limitMa: Number(led.maxpwr) || Number(first.maxpwr) || null, // the high bits only swap white
+    };
+  } catch { /* offline, or its settings are locked with a PIN */ }
+  sendJson(res, found);
+}
+
 async function wledInfo(res, ip) {
   let info = { online: false };
   try {
-    const r = await (await fetch(`http://${ip}/json/info`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json();
+    const r = await askWled(ip, '/json/info');
     info = { online: true, version: String(r.ver ?? 'unknown').slice(0, 30), signal: Number(r.wifi?.signal) || null, leds: Number(r.leds?.count) || 0, live: r.live === true, white: typeof r.leds?.rgbw === 'boolean' ? r.leds.rgbw : undefined };
   } catch { /* reported as offline */ }
-  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(info));
+  sendJson(res, info);
 }
 
 const hosts = [`localhost:${UI_PORT}`, `127.0.0.1:${UI_PORT}`];
@@ -130,10 +150,11 @@ const ui = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
   if (!hosts.includes(req.headers.host) || (origin && !hosts.some(h => origin === `http://${h}`))) return res.writeHead(403).end();
   const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/strip' || url.pathname === '/wled') {
+  if (['/strip', '/wled', '/wledcfg'].includes(url.pathname)) {
     const ip = url.searchParams.get('ip') ?? '';
     if (!isLocalAddress(ip)) return res.writeHead(400).end();
     if (url.pathname === '/wled') return wledInfo(res, ip);
+    if (url.pathname === '/wledcfg') return wledConfig(res, ip);
     if (req.method !== 'POST' || !origin) return res.writeHead(403).end();
     return sendToStrip(req, res, ip).catch(() => res.destroy());
   }

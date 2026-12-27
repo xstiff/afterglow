@@ -66,6 +66,25 @@ export function layoutFromStretches(start, clockwise, counts) {
   return layout;
 }
 
+// ma: current of one fully lit colour channel. wled: the type number WLED uses for it.
+export const STRIPS = {
+  'sk6812-rgbw': { name: 'SK6812 RGBW, 5 V', white: true, ma: 20, order: 'GRB', wled: 30 },
+  ws2812b: { name: 'WS2812B or SK6812 RGB, 5 V', white: false, ma: 20, order: 'GRB', wled: 22 },
+  ws2815: { name: 'WS2815, 12 V', white: false, ma: 12, order: 'GRB', wled: 22 },
+  ws2811: { name: 'WS2811, 12 V (three LEDs per chip)', white: false, ma: 20, order: 'RGB', wled: 22 },
+};
+export const ORDERS = ['GRB', 'RGB', 'BRG', 'RBG', 'BGR', 'GBR']; // same numbering as WLED
+export const HARDWARE = { strip: 'sk6812-rgbw', pin: null, order: 'GRB', limitMa: 850 };
+const IDLE_MA = 1; // each chip draws this even when dark
+
+// Dims everything evenly when the strip would draw more than the limit.
+export function limitPower(leds, { strip, limitMa }) {
+  const idle = leds.length * IDLE_MA;
+  const wanted = leds.reduce((sum, c) => sum + c[0] + c[1] + c[2] + c[3], 0) / 255 * STRIPS[strip].ma;
+  const scale = wanted > 0 && idle + wanted > limitMa ? Math.max(0, limitMa - idle) / wanted : 1;
+  return { leds: scale < 1 ? leds.map(c => c.map(v => v * scale)) : leds, ma: idle + wanted * scale, scale };
+}
+
 const clamp = (v, lo = 0, hi = 255) => Math.min(hi, Math.max(lo, v));
 
 // raw: one [r,g,b] screen colour (0-255) per LED, in strip order.

@@ -1,10 +1,11 @@
 // node panel/test.mjs
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
+import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mapColors, smooth, toScreen, ledPositions, sideOrder, stretches, layoutFromStretches, DEFAULTS, LAYOUT } from './leds.mjs';
+import { mapColors, smooth, toScreen, ledPositions, sideOrder, stretches, layoutFromStretches, limitPower, HARDWARE, DEFAULTS, LAYOUT } from './leds.mjs';
 
 // Colour pipeline
 const plain = { ...DEFAULTS, brightness: 100, saturation: 100, gamma: 1, rgbw: false };
@@ -50,9 +51,17 @@ for (const start of [...Object.keys(corners), 'top', 'right', 'bottom', 'left'])
   assert.deepEqual(p.map(led => led.side), sides.flatMap((side, i) => Array(counts[i]).fill(side)), `${start} ${clockwise}`);
 }
 
+// Power limit: 100 white-channel LEDs at 20 mA plus 1 mA idle each want 2100 mA
+const bright = Array.from({ length: 100 }, () => [0, 0, 0, 255]);
+assert.equal(limitPower(bright, { ...HARDWARE, limitMa: 3000 }).ma, 2100);
+const limited = limitPower(bright, { ...HARDWARE, limitMa: 1100 });
+assert.ok(Math.abs(limited.ma - 1100) < 1e-6 && Math.abs(limited.leds[0][3] - 127.5) < 1e-6);
+assert.equal(limitPower(bright, { ...HARDWARE, limitMa: 50 }).leds[0][3], 0);
+assert.deepEqual(limitPower([[0, 0, 0, 0]], { ...HARDWARE, limitMa: 0 }), { leds: [[0, 0, 0, 0]], ma: 1, scale: 1 });
+
 // Receiver: a fake TV streams in, the panel's event stream must carry it out
 const server = spawn(process.execPath, [fileURLToPath(new URL('server.mjs', import.meta.url))],
-  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091', DEBUG: 'true', WLED_PORT: '18092' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  { env: { ...process.env, TV_PORT: '18090', UI_PORT: '18091', DEBUG: 'true', WLED_PORT: '18092', WLED_HTTP: '18093' }, stdio: ['ignore', 'pipe', 'inherit'] });
 const watchdog = setTimeout(() => { server.kill(); console.error('timed out'); process.exit(1); }, 10000);
 try {
   await new Promise(ready => {
@@ -112,6 +121,16 @@ try {
   assert.equal(await post('127.0.0.1', Buffer.alloc(3), own), 400);
   assert.equal(await post('127.0.0.1', Buffer.alloc(368 * 4), own), 413);
   wled.close();
+
+  // Settings copied from WLED: only the strip's own, never the Wi-Fi details in the same file
+  const config = { nw: { ins: [{ ssid: 'home' }] }, hw: { led: { total: 110, maxpwr: 3000, ins: [{ pin: [16], order: 1, type: 30 }] } } };
+  const fake = http.createServer((q, r) => r.end(q.url === '/json/cfg' ? JSON.stringify(config) : '{}'));
+  await new Promise(r => fake.listen(18093, '127.0.0.1', r));
+  const copy = () => fetch('http://127.0.0.1:18091/wledcfg?ip=127.0.0.1').then(r => r.json());
+  assert.deepEqual(await copy(), { ok: true, strips: 1, pin: 16, type: 30, order: 1, limitMa: 3000 });
+  delete config.hw;
+  assert.deepEqual(await copy(), { ok: false });
+  fake.close(); fake.closeAllConnections();
   console.log('ok');
 } finally { clearTimeout(watchdog); server.kill(); }
 process.exit(0);
