@@ -57,7 +57,7 @@ const watchdog = setTimeout(() => { server.kill(); console.error('timed out'); p
 try {
   await new Promise(ready => {
     let log = '';
-    server.stdout.on('data', d => { log += d; if (log.includes('Panel') && log.includes('receiver')) ready(); });
+    server.stdout.on('data', d => { log += d; if (log.includes('Afterglow') && log.includes('receiver')) ready(); });
   });
   const events = (await fetch('http://127.0.0.1:18091/events')).body.getReader();
   let seen = '';

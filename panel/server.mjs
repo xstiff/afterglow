@@ -1,4 +1,4 @@
-// Ambilight debug panel. Speaks enough of the WebSocket protocol for the
+// Afterglow: ambilight panel. Speaks enough of the WebSocket protocol for the
 // HyperTizen TV service to stream to it. No dependencies: node panel/server.mjs
 import dgram from 'node:dgram';
 import http from 'node:http';
@@ -124,7 +124,7 @@ async function wledInfo(res, ip) {
 }
 
 const hosts = [`localhost:${UI_PORT}`, `127.0.0.1:${UI_PORT}`];
-const files = { '/': ['index.html', 'text/html'], '/leds.mjs': ['leds.mjs', 'text/javascript'] };
+const files = { '/': ['index.html', 'text/html'], '/leds.mjs': ['leds.mjs', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 const ui = http.createServer(async (req, res) => {
   // Only this page may use the server, not other websites open in the browser.
   const origin = req.headers.origin;
@@ -153,4 +153,4 @@ const ui = http.createServer(async (req, res) => {
 });
 
 tv.listen(TV_PORT, '0.0.0.0', () => console.log(`TV receiver  ws://${lanAddress()}:${TV_PORT}`));
-ui.listen(UI_PORT, '127.0.0.1', () => console.log(`Panel        http://localhost:${UI_PORT}`));
+ui.listen(UI_PORT, '127.0.0.1', () => console.log(`Afterglow    http://localhost:${UI_PORT}`));

@@ -1,4 +1,6 @@
-# samsung-ambilight
+<img src="panel/icon.svg" width="96" alt="">
+
+# Afterglow
 
 DIY ambilight for a Samsung TV with an SK6812 RGBW strip.
 
