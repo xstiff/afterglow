@@ -4,6 +4,6 @@
     <TargetFramework>net6.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../service/Edges.cs;../service/Link.cs;../app/AddressEntry.cs" />
+    <Compile Include="../service/Edges.cs;../service/Link.cs;../app/Menu.cs" />
   </ItemGroup>
 </Project>

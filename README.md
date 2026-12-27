@@ -74,14 +74,16 @@ Not done yet: Home Assistant.
 ## TV app (in progress, not yet tried on a TV)
 
 For Samsung TVs with Tizen 6.5 or later. A service reads the colours along the screen edges and sends them to the ESP32.
-Its only setting is the ESP32's address, entered in the Afterglow app on the TV. The service asks the ESP32 which sides
+You enter the ESP32's address once in the Afterglow app on the TV, which also has tick boxes for **Start with the TV** and
+**Send colours**, the versions, and a health check from the TV's picture to the LEDs. The service asks the ESP32 which sides
 have LEDs and reads only those.
 
 - `tv/service` is the service: `Screen.cs` reads the picture, `Edges.cs` picks the samples and skips black bars, `Link.cs`
   talks to the ESP32 and the settings screen.
 - `tv/app` is the settings screen. Building it packages both. They share a package because Tizen 9 does not let one package
   start another's service.
-- `tv/test` checks everything that does not need a TV.
+- `tv/test` checks everything that does not need a TV. Add your ESP32's address to also send it a moving pattern.
+- The version is in `tv/Directory.Build.props` and `tv/app/tizen-manifest.xml`.
 
 It needs the .NET 6 SDK:
 
