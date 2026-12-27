@@ -38,9 +38,23 @@ Every message is then listed under **Raw data** in the panel and, shortened, in 
 
 Test: `node panel/test.mjs`
 
-## Firmware (in progress)
+## Firmware
 
-The goal is for an ESP32-S3 to do everything on its own: receive colours from the TV, calculate, drive the strip and host
-the panel. It will not need WLED or a computer.
+Runs on an ESP32-S3 with 16 MB of flash, without WLED or a computer. It receives colours from the TV over UDP,
+works out the LED colours, drives the strip, and hosts the panel. It needs ESP-IDF 5.5:
 
-`firmware/afterglow.h` is the colour calculation. `node firmware/test.mjs` checks that it gives the same result as the panel.
+    cd firmware
+    . ~/esp/esp-idf/export.sh
+    idf.py -p <port> flash
+
+First start: join the Wi-Fi network `Afterglow-XXXX` with the password `afterglow`, open http://192.168.4.1 and choose your
+home network under **Wi-Fi**. The setup network comes back whenever the home network cannot be reached for 30 seconds.
+Anyone on your home network can open the panel; there is no login.
+
+- `afterglow.h` is the colour calculation. `node firmware/test.mjs` checks that it gives the same result as the panel.
+- `main/main.cpp` is everything else: Wi-Fi, web server, settings, strip output and the TV receiver.
+
+The TV sends UDP packets to port 21325: `AG`, a version byte (1), the number of samples on the top, right, bottom and left
+edge (one byte each), then R G B for each sample in that order. Top and bottom run left to right, the sides top to bottom.
+
+Not done yet: updates over Wi-Fi, the TV app that sends this format, and Home Assistant.

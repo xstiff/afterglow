@@ -62,7 +62,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 .check { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
 .check input { accent-color: var(--primary); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 4px 0 12px; }
+input[type=text], input[type=password] { width: 100%; font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 4px 0 12px; }
+.on-board .on-mac, body:not(.on-board) .on-board-only { display: none !important; }
 .hint { font-size: 12px; color: var(--subtle); margin: 12px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 #log { height: 320px; overflow: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
 #log details { border-bottom: 1px solid var(--line); padding: 2px 10px; }
@@ -90,7 +91,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
 #tourBody input { font: 600 20px/1 inherit; font-family: inherit; width: 90px; padding: 8px; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; }
 #spots [aria-pressed=true] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .touring #stage { height: min(36vh, 400px); }
-.touring .card:not(.stage, #tour, #sendCard), .touring #sources { display: none; }
+.touring .card:not(.stage, #tour, #sendCard, #wifiCard), .touring #sources { display: none; }
 .side { display: grid; grid-template-columns: 1fr auto 72px auto; gap: 6px; align-items: center; margin-bottom: 8px; }
 .side label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--chip); }
 .side button { width: 36px; padding: 8px 0; }
@@ -105,6 +106,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
 <header>
   <h1><img src="/icon.svg" alt="" width="32" height="32">Afterglow</h1>
   <span id="status" role="status">Connecting</span>
+  <span id="saveError" role="alert" style="color: #ff7b72" hidden>Settings were not saved</span>
   <div id="sources" role="radiogroup" aria-label="Colour source"></div>
 </header>
 <main>
@@ -152,24 +154,37 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
     </section>
   </div>
   <div class="col">
+    <section class="card on-board-only" id="wifiCard">
+      <h2>Wi-Fi</h2>
+      <p class="hint" id="wifiLog" role="status" style="margin: 0 0 12px"></p>
+      <details id="wifiSetup">
+        <summary style="cursor: pointer; margin-bottom: 12px">Change network</summary>
+        <form id="wifiForm">
+          <label class="field">Network name<input id="wifiName" type="text" list="networks" maxlength="32" required autocomplete="off" style="margin: 0"></label>
+          <datalist id="networks"></datalist>
+          <label class="field">Password<input id="wifiPassword" type="password" maxlength="63" autocomplete="off" style="margin: 0"></label>
+          <div class="actions"><button class="primary">Connect</button><button type="button" id="wifiScan">Find networks</button></div>
+        </form>
+      </details>
+    </section>
     <section class="card" id="sendCard">
       <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
       <div id="wledFields">
-      <label class="field">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
-      <div class="actions" style="margin-bottom: 12px"><button id="checkWled">Check connection</button></div>
+      <label class="field on-mac">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
+      <div class="actions on-mac" style="margin-bottom: 12px"><button id="checkWled">Check connection</button></div>
       <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
       </div>
     </section>
     <section class="card" id="stripHome">
       <h2>LED strip type and power</h2>
       <div id="stripFields">
-        <div class="actions" style="margin-bottom: 12px"><button id="copyWled">Copy from WLED</button></div>
+        <div class="actions on-mac" style="margin-bottom: 12px"><button id="copyWled">Copy from WLED</button></div>
         <p class="hint" id="copyLog" role="status" style="margin: 0 0 12px"></p>
         <label class="field">Strip type<select id="stripType"></select></label>
         <label class="field">Data pin on the ESP32-S3<select id="pin"></select></label>
         <label class="field">Colour order<select id="order"></select></label>
         <label class="field">Power limit in amps<input id="limit" type="number" min="0.1" max="60" step="0.1"></label>
-        <p class="hint" style="margin: 0">Set the limit a little below what your power supply gives, for example 3.2 for a 4 A supply. The limit works now. The pin and colour order are for Afterglow's own firmware; WLED keeps using its own.</p>
+        <p class="hint" style="margin: 0">Set the limit a little below what your power supply gives, for example 3.2 for a 4 A supply. <span class="on-mac">The limit works now. The pin and colour order are for Afterglow's own firmware; WLED keeps using its own.</span></p>
       </div>
     </section>
     <section class="card">
@@ -197,7 +212,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
       <div id="controls"></div>
       <div class="actions"><button id="freeze" aria-pressed="false">Freeze</button><button id="reset">Reset</button><button id="copy">Copy settings</button></div>
     </section>
-    <section class="card">
+    <section class="card on-mac">
       <h2>TV service</h2>
       <label for="tvIp">TV address</label>
       <input id="tvIp" type="text" inputmode="decimal" autocomplete="off">
@@ -211,12 +226,31 @@ import { DEFAULTS, LAYOUT, HARDWARE, STRIPS, ORDERS, limitPower, MAX_PER_SIDE, m
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
-let settings = load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
+// Answers only when this page is served by the ESP32; otherwise it runs from panel/server.mjs.
+const getJson = async path => { try { const r = await fetch(path); return r.ok ? await r.json() : null; } catch { return null; } };
+let board = await getJson('/api/info');
+const onBoard = board !== null;
+document.body.classList.toggle('on-board', onBoard);
+const stored = onBoard ? await getJson('/api/settings') ?? {} : {};
+let settings = onBoard ? { ...DEFAULTS, ...LAYOUT, ...HARDWARE, ...stored } : load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
 const view = load('view', { source: 'scene', tvIp: '192.168.10.129', wledIp: '192.168.10.141', led: 41 });
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const spaced = name => name.replace('-', ' ');
 let tour = null; // guided setup in progress; its layout is only stored when it is finished
-const save = () => { if (!tour) localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
+let saveTimer;
+async function saveOnBoard() {
+  // During setup the board needs the pin and strip type at once, but keeps the old layout until the end.
+  const { strip, pin, order, limitMa } = settings;
+  const body = JSON.stringify(tour ? { ...tour.before, strip, pin, order, limitMa } : settings);
+  let ok = false;
+  try { ok = (await fetch('/api/settings', { method: 'POST', body })).ok; } catch { /* shown below */ }
+  $('saveError').hidden = ok;
+}
+const save = () => {
+  if (onBoard) { clearTimeout(saveTimer); saveTimer = setTimeout(saveOnBoard, 400); } // spares the flash while a slider moves
+  else if (!tour) localStorage.setItem('settings', JSON.stringify(settings));
+  localStorage.setItem('view', JSON.stringify(view));
+};
 
 const BLACK = [0, 0, 0];
 let leds = ledPositions(settings);
@@ -230,9 +264,18 @@ const SIDE_COLORS = { bottom: [255, 60, 40], right: [230, 30, 200], top: [60, 11
 // Marker lights use green, because not every strip has a white LED.
 const marker = level => [0, 255 * level, 0, 0];
 let activeSide = null; // side being edited, others are dimmed
+let edges = null; // last colours from the TV when running on the board: { count, start, data }
+// The colour of the nearest screen edge, blended like the firmware does
+function edgeColor(x, y) {
+  const gaps = [y, 1 - x, 1 - y, x], side = gaps.indexOf(Math.min(...gaps)), n = edges.count[side];
+  if (!n) return BLACK;
+  const at = Math.max(0, Math.min(n - 1, (side % 2 ? y : x) * n - .5)), i = Math.floor(at), j = Math.min(n - 1, i + 1), f = at - i;
+  return [0, 1, 2].map(k => edges.data[edges.start[side] + i * 3 + k] * (1 - f) + edges.data[edges.start[side] + j * 3 + k] * f);
+}
 // Each source gives the colour at x, y (0-1) of the screen at time t.
 const sources = {
   tv: ['TV', () => (x, y) => {
+    if (edges) return edgeColor(x, y);
     if (!picture) return BLACK;
     const { w, h, data } = picture;
     const at = 4 * (Math.min(h - 1, Math.floor(y * h)) * w + Math.min(w - 1, Math.floor(x * w)));
@@ -536,7 +579,7 @@ async function decode(base64) {
   frames.push(performance.now());
 }
 let serverUp = false;
-const events = new EventSource('/events');
+const events = onBoard ? new EventTarget() : new EventSource('/events');
 events.onopen = () => { serverUp = true; };
 events.onerror = () => { serverUp = false; connected = []; };
 events.addEventListener('hello', e => { const hello = JSON.parse(e.data); receiver = hello.receiver; $('logCard').hidden = !hello.debug; });
@@ -578,6 +621,58 @@ events.addEventListener('status', e => { connected = JSON.parse(e.data).sources;
 events.addEventListener('clear', () => { picture = null; });
 events.addEventListener('frame', e => decode(JSON.parse(e.data).image).catch(() => { $('tvLog').textContent = 'The TV sent a picture this browser could not read.'; }));
 
+// --- Running on the board: ask it for its state and the TV's colours ---
+async function pollBoard() {
+  const info = await getJson('/api/info');
+  serverUp = info !== null;
+  if (info) { board = info; receiver = `${info.wifi.address ?? '192.168.4.1'}, port ${info.tvPort}`; connected = info.source === 'tv' ? [info.tv] : []; }
+  showWifi();
+  setTimeout(pollBoard, 1000);
+}
+async function pollFrame() {
+  let wait = 500;
+  if (view.source === 'tv' && !tour && !document.hidden) try {
+    const r = await fetch('/api/frame');
+    if (r.status === 200) {
+      const data = new Uint8Array(await r.arrayBuffer()), count = [...data.subarray(3, 7)];
+      let next = 7;
+      edges = { count, data, start: count.map(n => { const at = next; next += n * 3; return at; }) };
+      frameBytes = data.length;
+      frames.push(performance.now());
+      wait = 60;
+    } else edges = null;
+  } catch { edges = null; }
+  setTimeout(pollFrame, wait);
+}
+function showWifi() {
+  const w = board.wifi;
+  setText('wifiLog', w.online ? `Connected to ${w.name}. This panel is at http://${w.address}${w.setupNetwork ? ' once your phone or computer is back on that network too' : ''}. Signal ${w.signal ?? '–'}%.`
+    : w.name ? `Trying to connect to ${w.name}. If this takes longer than a minute, check the password.` : 'Not connected yet. Choose your home Wi-Fi so the TV can reach Afterglow.');
+  $('wifiLog').style.color = w.online ? '#4cc26a' : '';
+}
+$('wifiScan').onclick = async () => {
+  $('wifiScan').textContent = 'Searching…';
+  const names = await getJson('/api/networks') ?? [];
+  $('networks').replaceChildren(...names.map(value => Object.assign(document.createElement('option'), { value })));
+  $('wifiScan').textContent = names.length ? `${names.length} found` : 'None found, try again';
+};
+$('wifiForm').onsubmit = async e => {
+  e.preventDefault();
+  let problem = '';
+  try {
+    const r = await fetch('/api/wifi', { method: 'POST', body: JSON.stringify({ name: $('wifiName').value, password: $('wifiPassword').value }) });
+    if (!r.ok) problem = await r.text();
+  } catch { problem = 'Afterglow did not answer. Try again.'; }
+  $('wifiPassword').value = '';
+  setText('wifiLog', problem || 'Connecting. The setup network may drop for a moment.');
+};
+if (onBoard) {
+  serverUp = true;
+  $('wifiSetup').open = !board.wifi.online;
+  pollBoard();
+  pollFrame();
+}
+
 // --- Talking to the TV service's own config port ---
 function tvSession(run) {
   view.tvIp = $('tvIp').value.trim();
@@ -617,7 +712,7 @@ $('point').onclick = () => tvSession(async (ws, ask) => {
 });
 
 // --- Sending to the real strip. Off when the page opens, except that guided setup always sends. ---
-const MAX_SEND = 367;
+const MAX_SEND = onBoard ? board.maxLeds : 367;
 let sending = false, busy = false, lastSent = 0, sendFailed = false, sentLength = 0;
 $('wledIp').value = view.wledIp;
 $('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(true); };
@@ -630,6 +725,8 @@ function setSending(on) {
 }
 $('send').onchange = () => setSending($('send').checked);
 async function sendStrip(now) {
+  // On the board the TV's colours are already shown without the panel's help.
+  if (onBoard && view.source === 'tv' && !tour) return;
   if (!sending || busy || !out.length || out.length > MAX_SEND || now - lastSent < (sendFailed ? 1000 : 30)) return;
   busy = true; lastSent = now;
   try {
@@ -637,7 +734,7 @@ async function sendStrip(now) {
     sentLength = Math.max(sentLength, out.length);
     const body = new Uint8Array(sentLength * 4);
     body.set(out.flat().map(v => Math.round(v)));
-    const r = await fetch(`/strip?ip=${encodeURIComponent(view.wledIp)}`, { method: 'POST', body });
+    const r = await fetch(onBoard ? '/strip' : `/strip?ip=${encodeURIComponent(view.wledIp)}`, { method: 'POST', body });
     sendFailed = !r.ok;
   } catch { sendFailed = true; }
   busy = false;
@@ -648,6 +745,12 @@ let health = null; // last answer from WLED: null while checking, false for a ba
 async function checkStrip(asked = false) {
   const check = ++checks;
   const say = (text, tone = '') => { setText('wledLog', text); $('wledLog').className = `hint ${tone}`; };
+  if (onBoard) {
+    if (settings.pin === null) return say('Choose the data pin first, under LED strip type and power.', 'bad');
+    if (!board.output) return say(`GPIO ${settings.pin} is not sending yet. If this stays, choose another pin.`, 'bad');
+    if (sending && sendFailed) return say('Sending failed.', 'bad');
+    return say(sending ? `The strip follows this preview, on GPIO ${settings.pin}.` : 'Off. The strip follows the TV by itself.', 'ok');
+  }
   if (asked) { say(`Checking ${view.wledIp}…`); health = null; showHealth(); }
   else if (!sending) return say('Off. The strip is not being controlled from here.');
   let info;
@@ -673,7 +776,7 @@ async function checkStrip(asked = false) {
   if (info.live) return say(`Live. WLED is set up for ${kind}.`, 'ok');
   say('WLED is online but is not showing the colours. If this stays, turn on Receive UDP realtime in WLED under Sync Interfaces.', 'bad');
 }
-setInterval(() => { if (sending) checkStrip(); }, 3000);
+setInterval(() => { if (sending || onBoard) checkStrip(); }, 3000);
 checkStrip();
 
 // --- Guided setup ---
@@ -681,7 +784,7 @@ const sum = list => list.reduce((a, b) => a + b, 0);
 const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
 const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
 const TEST_LEDS = 15; // lit before any side has been counted
-const tourSteps = () => ['connect', 'strip', 'start', 'count', 'gaps', 'colours', 'walk'];
+const tourSteps = () => [...(onBoard ? [] : ['connect']), 'strip', 'start', 'count', 'gaps', 'colours', 'walk'];
 
 function startTour() {
   const { corner, clockwise, offset } = settings;
@@ -775,7 +878,7 @@ function showStep(focus = true) {
     next = 'They blink correctly, next';
   } else if (step === 'strip') {
     title = 'What strip do you have?';
-    text = 'Copy the settings from WLED if it is already set up, or choose them yourself. The power limit keeps the strip from drawing more than your power supply can give.';
+    text = `${onBoard ? 'Choose the pin and the first five LEDs should blink red, then green, then blue. If the colours come in another order, change the colour order.' : 'Copy the settings from WLED if it is already set up, or choose them yourself.'} The power limit keeps the strip from drawing more than your power supply can give.`;
     body.append($('stripFields'));
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
@@ -997,9 +1100,9 @@ function setText(id, text) { if ($(id).textContent !== text) $(id).textContent =
 function drawReadouts(now) {
   frames = frames.filter(t => now - t < 2000);
   const live = frames.length > 0;
-  setText('status', !serverUp ? 'Panel server offline' : live ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
-  $('status').classList.toggle('live', serverUp && live);
-  setText('fps', live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
+  setText('status', !serverUp ? (onBoard ? 'Afterglow is not answering' : 'Panel server offline') : live || (onBoard && connected.length) ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
+  $('status').classList.toggle('live', serverUp && (live || (onBoard && connected.length > 0)));
+  setText('fps', onBoard ? (board.source === 'tv' ? `${board.tvFps} fps` : 'None') : live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
   let gap = 0;
   for (let i = 1; i < frames.length; i++) gap = Math.max(gap, frames[i] - frames[i - 1]);
   setText('gap', gap ? `${Math.round(gap)} ms` : '–');
@@ -1044,7 +1147,8 @@ function tick(now) {
 }
 if (!sources[view.source]) view.source = 'scene';
 layoutChanged();
-if (!view.setupSeen) startTour();
+// On the board, Wi-Fi comes first and the setup opens once that works.
+if (onBoard ? board.wifi.online && !Object.keys(stored).length : !view.setupSeen) startTour();
 requestAnimationFrame(tick);
 </script>
 </body>
