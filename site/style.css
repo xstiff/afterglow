@@ -56,4 +56,9 @@ td:first-child { color: var(--ink); }
   tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
   td { display: block; border: 0; padding: 0; }
   td:first-child { font-weight: 500; }
+  .plain { font-size: 14px; }
+  .plain thead { position: static; display: table-header-group; clip-path: none; }
+  .plain tr { display: table-row; }
+  .plain td { display: table-cell; padding: 8px 6px 8px 0; border-bottom: 1px solid var(--line); }
 }
+.guide section > ol + figure { margin-top: 24px; }
