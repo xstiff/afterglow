@@ -55,9 +55,7 @@ Afterglow is free for **non-commercial use** under the [PolyForm Noncommercial L
 change and share it for hobby projects, study and other non-commercial purposes.
 
 **Commercial use needs permission first.** That includes selling it, selling devices with it installed, and using it in a paid
-product or service. To ask, [send a private message](https://github.com/xstiff/afterglow/security/advisories/new) with
-"Commercial use" as the title. It uses GitHub's private report form, so only the owner of this repository can read it. Please do
-not use a public issue.
+product or service.
 
 The firmware contains [third-party software](THIRD-PARTY.txt) under its own licences.
 
