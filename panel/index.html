@@ -36,6 +36,8 @@ canvas { display: block; width: 100%; }
 #stage { height: min(52vh, 460px); }
 #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--muted); }
 #empty[hidden] { display: none; }
+#flip { position: absolute; font-size: 11px; padding: 5px 8px; background: var(--s2); border-color: var(--line2); white-space: nowrap; }
+#spots button { position: absolute; font-size: 11px; padding: 6px 9px; background: var(--s2); border-color: var(--line2); white-space: nowrap; }
 #strips { height: 132px; cursor: crosshair; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; }
 dt { font-size: 12px; color: var(--subtle); }
@@ -59,9 +61,8 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
 #tour .hint { color: var(--subtle); margin: 0 0 4px; }
 #tourBody { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 #tourBody:empty { display: none; }
-#tourBody .where { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 480px; }
 #tourBody input { font: 600 20px/1 inherit; font-family: inherit; width: 90px; text-align: center; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; }
-#tour [aria-pressed=true] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+#spots [aria-pressed=true] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .touring #stage { height: min(36vh, 400px); }
 .touring .card:not(.stage, #tour, #sendCard), .touring #sources { display: none; }
 .side { display: grid; grid-template-columns: 1fr auto 72px auto; gap: 6px; align-items: center; margin-bottom: 8px; }
@@ -84,6 +85,8 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
   <div class="col">
     <section class="card stage">
       <canvas id="stage" role="img" aria-label="TV with simulated light from the LED strip around its edges"></canvas>
+      <div id="spots" role="group" aria-label="Where the strip starts" hidden></div>
+      <button id="flip" hidden>Change direction</button>
       <div id="empty" hidden></div>
     </section>
     <section class="card" id="tour" aria-labelledby="tourTitle" hidden>
@@ -162,6 +165,8 @@ const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
 let settings = load('settings', { ...DEFAULTS, ...LAYOUT });
 const view = load('view', { source: 'scene', tvIp: '192.168.10.129', wledIp: '192.168.10.141', led: 41 });
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const spaced = name => name.replace('-', ' ');
 let tour = null; // guided setup in progress; its layout is only stored when it is finished
 const save = () => { if (!tour) localStorage.setItem('settings', JSON.stringify(settings)); localStorage.setItem('view', JSON.stringify(view)); };
 
@@ -292,24 +297,64 @@ const setPicking = on => {
   picking = on;
   $('pickFirst').textContent = on ? 'Click the first LED on the picture' : 'Pick on the TV picture';
   $('pickFirst').setAttribute('aria-pressed', on);
-  $('stage').style.cursor = on ? 'crosshair' : '';
 };
 $('pickFirst').onclick = () => setPicking(!picking);
+// Makes the LED nearest to this spot the first one, keeping the current direction.
+function startAt({ side, x, y }) {
+  settings.corner = cornerBefore(side, settings.clockwise);
+  const far = p => Math.hypot(p.x - x, p.y - y);
+  const all = ledPositions({ ...settings, offset: 0 });
+  settings.offset = all.reduce((best, p, i) => far(p) < far(all[best]) ? i : best, 0);
+}
+// Start buttons on the picture itself; x and y say where on the screen they sit
+const spots = Object.entries({
+  'top-left': [0, 0], top: [.5, 0], 'top-right': [1, 0], left: [0, .5], right: [1, .5],
+  'bottom-left': [0, 1], bottom: [.5, 1], 'bottom-right': [1, 1],
+}).map(([place, [x, y]]) => {
+  const b = button(sideName(spaced(place)), () => setPath(place, tour.clockwise));
+  $('spots').append(b);
+  return { place, x, y, b };
+});
+function drawSpots() {
+  $('spots').hidden = !startStep();
+  if (!startStep()) return;
+  const inset = 8;
+  for (const { place, x, y, b } of spots) {
+    b.style.left = `${tvBox.x + inset + x * (tvBox.w - 2 * inset - b.offsetWidth)}px`;
+    b.style.top = `${tvBox.y + inset + y * (tvBox.h - 2 * inset - b.offsetHeight)}px`;
+    b.setAttribute('aria-pressed', tour.start === place);
+  }
+}
+const startStep = () => tour && tourSteps()[tour.at] === 'start';
+const canPick = () => tour ? startStep() : picking || view.source === 'layout';
 $('stage').onclick = e => {
-  if (!picking || !leds.length) return;
-  const box = $('stage').getBoundingClientRect();
-  const distance = ([x, y]) => Math.hypot(e.clientX - box.left - x, e.clientY - box.top - y);
-  const clicked = ledPoints.reduce((best, p, i) => distance(p) < distance(ledPoints[best]) ? i : best, 0);
-  // Count from the corner where the clicked side begins, so the distance stays short.
-  const side = leds[clicked].side;
-  const at = ledPositions({ ...settings, offset: 0 }).findIndex(p => p.x === leds[clicked].x && p.y === leds[clicked].y);
-  const order = sideOrder(settings);
-  let before = 0;
-  for (const s of order) { if (s === side) break; before += settings[s]; }
-  settings.corner = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].find(corner => sideOrder({ ...settings, corner })[0] === side);
-  settings.offset = at - before;
+  if (!canPick()) return;
+  const box = $('stage').getBoundingClientRect(), { x, y, w, h } = tvBox;
+  const px = e.clientX - box.left - x, py = e.clientY - box.top - y;
+  const spot = { x: Math.max(0, Math.min(1, px / w)), y: Math.max(0, Math.min(1, py / h)) };
+  const gaps = { left: Math.abs(px), right: Math.abs(px - w), top: Math.abs(py), bottom: Math.abs(py - h) };
+  const side = Object.keys(gaps).filter(s => tour || settings[s]).sort((a, b) => gaps[a] - gaps[b])[0];
+  if (!side) return;
+  if (tour) {
+    // The outer fifth of a side counts as its corner; the exact spot along a side is counted later.
+    const flat = side === 'top' || side === 'bottom', along = flat ? spot.x : spot.y;
+    const end = along < .2 ? 0 : along > .8 ? 1 : null;
+    const place = end === null ? side : flat ? `${side}-${['left', 'right'][end]}` : `${['top', 'bottom'][end]}-${side}`;
+    return setPath(place, tour.clockwise);
+  }
+  const edge = { left: { x: 0 }, right: { x: 1 }, top: { y: 0 }, bottom: { y: 1 } }[side];
+  startAt({ side, ...spot, ...edge });
   $('corner').value = settings.corner;
   setPicking(false);
+  layoutChanged(null);
+};
+$('flip').onclick = () => {
+  if (tour) return setPath(tour.start, !tour.clockwise);
+  const first = leds[0];
+  settings.clockwise = !settings.clockwise;
+  if (settings.offset) startAt(first);
+  $('corner').value = settings.corner;
+  $('clockwise').value = String(settings.clockwise);
   layoutChanged(null);
 };
 
@@ -459,8 +504,6 @@ checkStrip();
 
 // --- Guided setup ---
 const sum = list => list.reduce((a, b) => a + b, 0);
-const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
-const spaced = name => name.replace('-', ' ');
 const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
 const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
 const TEST_LEDS = 15; // lit before any side has been counted
@@ -495,6 +538,8 @@ function endTour(keep) {
 function applyTour() {
   // Until the first side is counted, stand in some LEDs so the preview can show start and direction.
   const counts = tour.reached < 0 ? [TEST_LEDS] : tour.counts.slice(0, tour.reached + 1);
+  // Starting part way along a side: stand in the uncounted rest too, so LED 1 is not drawn at the corner.
+  if (!CORNERS.includes(tour.start) && tour.reached < 4) counts[4] = counts[0];
   Object.assign(settings, layoutFromStretches(tour.start, tour.clockwise, counts));
   layoutChanged();
 }
@@ -538,18 +583,10 @@ function showStep(focus = true) {
     next = sending ? 'They blink, next' : 'Continue in the preview';
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
-    text = 'Look at the TV from the front. The start is the end of the strip where the ESP32 is connected. The preview shows it as 1, with an arrow for the direction.';
-    const label = words => Object.assign(document.createElement('p'), { textContent: words, className: 'hint', style: 'width: 100%' });
-    const grid = Object.assign(document.createElement('div'), { className: 'where' });
-    for (const place of ['top-left', 'top', 'top-right', 'left', null, 'right', 'bottom-left', 'bottom', 'bottom-right']) {
-      grid.append(!place ? document.createElement('span')
-        : button(CORNERS.includes(place) ? `${sideName(spaced(place))} corner` : `Middle of ${place}`, () => setPath(place, tour.clockwise), tour.start === place));
-    }
-    body.append(label('Starts at'), grid, label('Goes'));
-    for (const clockwise of [false, true]) {
-      const side = stretches(tour.start, clockwise)[0];
-      body.append(button(`Along the ${side}, going ${heading(side, clockwise)}`, () => setPath(tour.start, clockwise), tour.clockwise === clockwise));
-    }
+    text = 'Press the matching corner or side on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';
+    const side = stretches(tour.start, tour.clockwise)[0];
+    const place = CORNERS.includes(tour.start) ? `the ${spaced(tour.start)} corner` : `the middle of the ${tour.start}`;
+    body.append(Object.assign(document.createElement('strong'), { textContent: `Starts at ${place} and goes ${heading(side, tour.clockwise)} along the ${side}.` }));
   } else if (typeof step === 'number') {
     const side = sides[step], closing = step === 4;
     title = closing ? `Rest of the ${side}` : `${sideName(side)} side`;
@@ -632,14 +669,17 @@ function fit(canvas) {
 }
 const css = c => `rgb(${c.map(Math.round).join(' ')})`;
 
-let ledPoints = []; // where each LED is drawn, for clicking
+let tvBox = { x: 0, y: 0, w: 1, h: 1 }; // where the TV is drawn, for clicking
 const small = new OffscreenCanvas(48, 27).getContext('2d');
 function drawStage(lit) {
   const [g, w, h] = fit($('stage'));
   const tvW = Math.min(w * .66, h * .62 * 16 / 9), tvH = tvW * 9 / 16, x = (w - tvW) / 2, y = (h - tvH) / 2;
   const at = leds.map(p => [x - 5 + p.x * (tvW + 10), y - 5 + p.y * (tvH + 10)]);
 
-  ledPoints = at;
+  tvBox = { x, y, w: tvW, h: tvH };
+  drawSpots();
+  $('stage').style.cursor = canPick() ? 'pointer' : '';
+  $('flip').hidden = !leds.length || (tour ? !startStep() : view.source !== 'layout');
 
   g.save();
   g.globalCompositeOperation = 'lighter';
@@ -689,11 +729,21 @@ function drawStage(lit) {
     g.stroke();
     g.fillStyle = '#010102'; g.font = '600 12px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('1', mx, my + .5);
+    if (!$('flip').hidden) {
+      // Just past the arrow's tip, kept inside the card
+      const bw = $('flip').offsetWidth, bh = $('flip').offsetHeight;
+      const bx = mx + dx * (38 + bw / 2) + nx * (bw / 2 - 9), by = my + dy * (38 + bh / 2);
+      $('flip').style.left = `${Math.max(8, Math.min(w - bw - 8, bx - bw / 2))}px`;
+      $('flip').style.top = `${Math.max(8, Math.min(h - bh - 8, by - bh / 2))}px`;
+    }
   }
   if (tour || view.source === 'layout') {
     g.fillStyle = '#d0d6e0'; g.font = '13px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const spot = { top: [.5, .1], bottom: [.5, .9], left: [.1, .5], right: [.9, .5] };
-    for (const [side, [sx, sy]] of Object.entries(spot)) g.fillText(settings[side], x + sx * tvW, y + sy * tvH);
+    for (const [side, [sx, sy]] of Object.entries(spot)) {
+      const counted = !tour ? settings[side] : sum(stretches(tour.start, tour.clockwise).map((s, i) => s === side && i <= tour.reached ? tour.counts[i] : 0));
+      if (!tour || counted) g.fillText(counted, x + sx * tvW, y + sy * tvH);
+    }
   }
 }
 
