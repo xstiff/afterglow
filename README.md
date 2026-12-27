@@ -69,4 +69,24 @@ that is turned off in the panel. A version that does not start is replaced by th
 To publish: put the version in `firmware/version.txt` (`0.3.0-beta.1` for beta, `0.3.0` for stable), commit, and run
 `site/publish.sh`. For changes to the pages alone, run `site/publish.sh --page-only`. A stable version also goes to the beta channel, so beta users are never behind.
 
-Not done yet: the TV app that sends this format, and Home Assistant.
+Not done yet: Home Assistant.
+
+## TV app (in progress, not yet tried on a TV)
+
+For Samsung TVs with Tizen 6.5 or later. A service reads the colours along the screen edges and sends them to the ESP32.
+Its only setting is the ESP32's address, entered in the Afterglow app on the TV. The service asks the ESP32 which sides
+have LEDs and reads only those.
+
+- `tv/service` is the service: `Screen.cs` reads the picture, `Edges.cs` picks the samples and skips black bars, `Link.cs`
+  talks to the ESP32 and the settings screen.
+- `tv/app` is the settings screen. Building it packages both. They share a package because Tizen 9 does not let one package
+  start another's service.
+- `tv/test` checks everything that does not need a TV.
+
+It needs the .NET 6 SDK:
+
+    dotnet run --project tv/test
+    dotnet build tv/app/AfterglowTv.csproj -c Release
+
+The package must be signed with a Samsung certificate for your TV before it can be installed. Samsung has no public way to
+read the picture, so a TV update can stop this from working. Protected video may read as black.

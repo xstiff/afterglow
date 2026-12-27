@@ -4,3 +4,5 @@ firmware/build/
 firmware/sdkconfig
 firmware/sdkconfig.old
 site/build/
+tv/**/bin/
+tv/**/obj/
