@@ -118,7 +118,7 @@ async function wledInfo(res, ip) {
   let info = { online: false };
   try {
     const r = await (await fetch(`http://${ip}/json/info`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json();
-    info = { online: true, leds: Number(r.leds?.count), live: r.live === true };
+    info = { online: true, leds: Number(r.leds?.count), live: r.live === true, white: typeof r.leds?.rgbw === 'boolean' ? r.leds.rgbw : undefined };
   } catch { /* reported as offline */ }
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(info));
 }

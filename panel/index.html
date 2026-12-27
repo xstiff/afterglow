@@ -52,6 +52,8 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
 .hint { font-size: 12px; color: var(--subtle); margin: 12px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 #log { height: 320px; overflow: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
 #log details { border-bottom: 1px solid var(--line); padding: 2px 10px; }
+#wledLog.ok { color: #4cc26a; }
+#wledLog.bad { color: #ff7b72; }
 #log summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #log pre { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font: inherit; }
 #logCard .check { margin: 0; }
@@ -134,7 +136,7 @@ input[type=text] { width: 100%; font: inherit; color: var(--ink); background: va
     <section class="card">
       <h2>LEDs on each side</h2>
       <button id="startTour" class="primary" style="width: 100%; margin-bottom: 12px">Start guided setup</button>
-      <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is white: it should sit right at the corner.</p>
+      <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is green: it should sit right at the corner.</p>
       <div id="sides"></div>
       <div class="row"><span>Total</span><output id="total"></output></div>
       <h2 style="margin-top: 16px">Start and direction</h2>
@@ -179,7 +181,9 @@ let receiver = '', connected = [], frames = [], frameBytes = 0;
 
 // --- Colour sources ---
 const hue = h => [0, 8, 4].map(n => { const k = (n + h * 12) % 12; return 255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); });
-const SIDE_COLORS = { bottom: [255, 60, 40], right: [40, 220, 90], top: [60, 110, 255], left: [255, 190, 30] };
+const SIDE_COLORS = { bottom: [255, 60, 40], right: [230, 30, 200], top: [60, 110, 255], left: [255, 170, 0] };
+// Marker lights use green, because not every strip has a white LED.
+const marker = level => [0, 255 * level, 0, 0];
 let activeSide = null; // side being edited, others are dimmed
 // Each source gives the colour at x, y (0-1) of the screen at time t.
 const sources = {
@@ -496,20 +500,29 @@ let checks = 0;
 // asked: the user wants an answer now, even when nothing is being sent
 async function checkStrip(asked = false) {
   const check = ++checks;
-  if (asked) setText('wledLog', `Checking ${view.wledIp}…`);
-  else if (!sending) return setText('wledLog', 'Off. The strip is not being controlled from here.');
+  const say = (text, tone = '') => { setText('wledLog', text); $('wledLog').className = `hint ${tone}`; };
+  if (asked) say(`Checking ${view.wledIp}…`);
+  else if (!sending) return say('Off. The strip is not being controlled from here.');
   let info;
   try { info = await (await fetch(`/wled?ip=${encodeURIComponent(view.wledIp)}`)).json(); } catch { info = null; }
   if (check !== checks) return; // a newer check has started
   const n = leds.length;
-  setText('wledLog', !info ? 'Check the WLED address. It must be a local one, such as 192.168.10.141.'
-    : !info.online ? `Nothing is answering at ${view.wledIp}. Check that the ESP32 is powered on and on Wi-Fi.`
-    : n > MAX_SEND ? `This layout has ${n} LEDs. Sending works up to ${MAX_SEND}.`
-    : sendFailed ? 'Sending failed.'
-    : n > info.leds ? `WLED is set up for ${info.leds} LEDs, so the last ${n - info.leds} in this layout will not light. Raise the length in WLED's LED settings.`
-    : !sending ? `Connected. WLED answers at ${view.wledIp} and is set up for ${info.leds} LEDs.`
-    : info.live ? `Live. WLED is set up for ${info.leds} LEDs.`
-    : 'WLED is online but is not showing the data yet.');
+  if (!info) return say('Check the WLED address. It must be a local one, such as 192.168.10.141.', 'bad');
+  if (!info.online) return say(`Nothing is answering at ${view.wledIp}. Check that the ESP32 is powered on and on Wi-Fi.`, 'bad');
+  if (info.white === false && settings.rgbw) {
+    // Without white LEDs, white has to be mixed from red, green and blue or it would stay dark.
+    settings.rgbw = false;
+    if (tour) tour.before.rgbw = false;
+    refresh.forEach(f => f());
+    save();
+  }
+  if (n > MAX_SEND) return say(`This layout has ${n} LEDs. Sending works up to ${MAX_SEND}.`, 'bad');
+  if (sending && sendFailed) return say('Sending failed.', 'bad');
+  if (n > info.leds) return say(`WLED is set up for ${info.leds} LEDs, so the last ${n - info.leds} in this layout will not light. Raise the length in WLED's LED settings.`, 'bad');
+  const kind = `${info.leds} LEDs${info.white === false ? ' without white' : ''}`;
+  if (!sending) return say(`Connected. WLED answers at ${view.wledIp} and is set up for ${kind}.`, 'ok');
+  if (info.live) return say(`Live. WLED is set up for ${kind}.`, 'ok');
+  say('WLED is online but is not showing the data yet.');
 }
 setInterval(() => { if (sending) checkStrip(); }, 3000);
 checkStrip();
@@ -594,7 +607,7 @@ function showStep(focus = true) {
   }
   if (step === 'connect') {
     title = 'Connect the strip';
-    text = 'The first five LEDs on your strip should be blinking. If they are not, the message under Send to strip says what is wrong. You can also carry on in the preview only.';
+    text = 'The first five LEDs on your strip should blink red, then green, then blue. If the colours come in another order, change the colour order in WLED under LED settings before you go on. If nothing blinks, the message under Send to strip says what is wrong. You can also carry on in the preview only.';
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
     text = 'Press the matching corner or side on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';
@@ -605,8 +618,8 @@ function showStep(focus = true) {
     const side = sides[step], closing = step === 4;
     title = closing ? `Rest of the ${side}` : `${sideName(side)} side`;
     text = closing
-      ? 'Change the number until the white LED is the very last one on your strip.'
-      : `Change the number until the white LED sits exactly at the ${spaced(endCorner(side, tour.clockwise))} corner. If it has gone round the corner, lower it.`;
+      ? 'Change the number until the green LED is the very last one on your strip.'
+      : `Change the number until the green LED sits exactly at the ${spaced(endCorner(side, tour.clockwise))} corner. If it has gone round the corner, lower it.`;
     const input = Object.assign(document.createElement('input'), { type: 'number', min: 0, max: MAX_PER_SIDE, value: tour.counts[step], ariaLabel: `LEDs on the ${side}` });
     input.oninput = () => setCount(step, Number(input.value));
     const by = n => { const b = button(n > 0 ? `+${n}` : `−${-n}`, () => { setCount(step, tour.counts[step] + n); input.value = tour.counts[step]; }); b.ariaLabel = `${Math.abs(n)} ${n > 0 ? 'more' : 'fewer'}`; return b; };
@@ -615,12 +628,12 @@ function showStep(focus = true) {
     next = closing ? 'It is the last LED, next' : 'It is at the corner, next';
   } else if (step === 'corners') {
     title = 'Double check: corners';
-    text = 'The LEDs on both sides of every corner are white. Each pair should sit right at its corner. If one is off, fix the first wrong side, because it moves all the ones after it.';
+    text = 'The LEDs on both sides of every corner are green. Each pair should sit right at its corner. If one is off, fix the first wrong side, because it moves all the ones after it.';
     sides.forEach((side, i) => { if (tour.counts[i]) body.append(button(i === 4 ? `Fix rest of ${side}` : `Fix ${side}`, () => goTo(i))); });
     next = 'All corners line up';
   } else if (step === 'colours') {
     title = 'Double check: sides';
-    text = 'Each side should be one solid colour, the same as in the preview: bottom red, right green, top blue, left yellow. If the sides are right but the colours are not, change the colour order in WLED under LED settings.';
+    text = 'Each side should be one solid colour, the same as in the preview: bottom red, right pink, top blue, left yellow. If the sides are right but the colours are not, change the colour order in WLED under LED settings.';
     body.append(button('Sides are mixed up', () => goTo('start')));
     next = 'Sides and colours match';
   } else {
@@ -650,21 +663,24 @@ $('tourNext').onclick = () => {
 function tourLight(t) {
   const step = tourSteps()[tour.at], level = settings.brightness / 100;
   const light = Array.from({ length: Math.max(leds.length, TEST_LEDS) }, () => [0, 0, 0, 0]);
-  const white = (i, by = 1) => { if (light[i]) light[i] = [0, 0, 0, 255 * level * by]; };
+  const mark = (i, by = 1) => { if (light[i]) light[i] = marker(level * by); };
   const sides = stretches(tour.start, tour.clockwise);
   const from = i => sum(tour.counts.slice(0, i));
-  const run = (length, speed) => { const head = Math.floor(t * speed) % length; for (let k = 0; k < 4; k++) if (head >= k) white(head - k, .3 ** k); };
+  const run = (length, speed) => { const head = Math.floor(t * speed) % length; for (let k = 0; k < 4; k++) if (head >= k) mark(head - k, .3 ** k); };
   const paint = (i, by) => { for (let k = from(i); k < from(i) + tour.counts[i]; k++) if (light[k]) light[k] = [...SIDE_COLORS[sides[i]].map(v => v * level * by), 0]; };
 
-  if (step === 'connect') { if (t % 1 < .5) for (let i = 0; i < 5; i++) white(i); }
-  else if (step === 'start') { run(TEST_LEDS, 8); white(0); }
-  else if (typeof step === 'number') { paint(step, 1); if (tour.counts[step]) white(from(step) + tour.counts[step] - 1); }
+  if (step === 'connect') {
+    const channel = Math.floor(t) % 3; // red, green, blue, one second each
+    if (t % 1 < .7) for (let i = 0; i < 5; i++) light[i] = [0, 1, 2, 3].map(k => k === channel ? 255 * level : 0);
+  }
+  else if (step === 'start') { run(TEST_LEDS, 8); mark(0); }
+  else if (typeof step === 'number') { paint(step, 1); if (tour.counts[step]) mark(from(step) + tour.counts[step] - 1); }
   else if (step === 'colours') sides.forEach((_, i) => paint(i, 1));
   else if (step === 'corners') sides.forEach((_, i) => {
     if (!tour.counts[i]) return;
     // A strip that starts part way along a side has no corner at its two ends.
-    if (sides.length === 4 || i > 0) white(from(i));
-    if (i < 4) white(from(i) + tour.counts[i] - 1);
+    if (sides.length === 4 || i > 0) mark(from(i));
+    if (i < 4) mark(from(i) + tour.counts[i] - 1);
   });
   else run(Math.max(1, leds.length), 25);
   return light;
@@ -816,10 +832,10 @@ function tick(now) {
     let target = mapColors(raw, settings);
     // These two light physical LEDs directly: brightness applies, other adjustments and smoothing do not.
     const direct = view.source === 'finder' || view.source === 'layout';
-    if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? [0, 0, 0, 255 * settings.brightness / 100] : [0, 0, 0, 0]);
+    if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? marker(settings.brightness / 100) : [0, 0, 0, 0]);
     if (view.source === 'layout') target = leds.map(p => {
       const level = (!activeSide || p.side === activeSide ? 1 : .08) * settings.brightness / 100;
-      return p.last ? [0, 0, 0, 255 * level] : [...SIDE_COLORS[p.side].map(v => v * level), 0];
+      return p.last ? marker(level) : [...SIDE_COLORS[p.side].map(v => v * level), 0];
     });
     out = direct ? target : smooth(out, target, now - last, settings.smoothing);
   }
