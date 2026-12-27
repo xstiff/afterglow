@@ -70,7 +70,7 @@ static class Check
 
         That(Link.SidesWithLeds("{}").SequenceEqual(new[] { false, false, true, false }), "default side");
         That(Link.SidesWithLeds("{\"gaps\":{\"top\":[1,2],\"left\":[0,0]},\"top\":0,\"right\":40, \"bottom\": 0,\"left\":100}").SequenceEqual(new[] { false, true, false, true }), "sides from settings");
-        foreach (string good in new[] { "192.168.10.19", "10.0.0.1", "172.16.0.9" }) That(Link.IsLocal(good), good);
+        foreach (string good in new[] { "192.168.1.50", "10.0.0.1", "172.16.0.9" }) That(Link.IsLocal(good), good);
         foreach (string bad in new[] { null, "", "8.8.8.8", "172.32.0.1", "192.168.1", "192.168.1.1\n", "192.168.001.1", "::1" }) That(!Link.IsLocal(bad), "rejects " + bad);
 
         var menu = new Menu { Address = "192.168.10.1" };

@@ -62,7 +62,7 @@ minute after starting and then every six hours. It installs a newer version by i
 that is turned off in the panel. A version that does not start is replaced by the previous one.
 
 To publish: put the version in `firmware/version.txt` (`0.3.0-beta.1` for beta, `0.3.0` for stable), commit, and run
-`site/publish.sh`. For changes to the pages alone, run `site/publish.sh --page-only`. A stable version also goes to the beta channel, so beta users are never behind.
+`site/publish.sh`, which also makes a GitHub release and needs the `gh` command. For changes to the pages alone, run `site/publish.sh --page-only`. A stable version also goes to the beta channel, so beta users are never behind.
 
 ## TV app
 

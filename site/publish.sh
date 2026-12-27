@@ -74,3 +74,11 @@ message="Afterglow $version, built from $source"
 [ -n "$channels" ] || message="Update the pages from $source"
 commit=$(git commit-tree "$tree" -m "$message")
 git push -f origin "$commit:refs/heads/gh-pages"
+
+# The same files as a GitHub release, for people who look there.
+if [ -n "$channels" ]; then
+  dir=$out/${channels%% *}
+  prerelease=; [ "$channels" = beta ] && prerelease=--prerelease
+  gh release create "v$version" --target "$(git rev-parse HEAD)" --title "Afterglow $version" $prerelease --generate-notes \
+    "$dir"/*.bin "$dir/SHA256SUMS" LICENSE.md THIRD-PARTY.txt
+fi

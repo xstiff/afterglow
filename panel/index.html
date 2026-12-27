@@ -249,7 +249,7 @@ const onBoard = board !== null;
 document.body.classList.toggle('on-board', onBoard);
 const stored = onBoard ? await getJson('/api/settings') ?? {} : {};
 let settings = onBoard ? { ...DEFAULTS, ...LAYOUT, ...HARDWARE, ...stored } : load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
-const view = load('view', { source: 'scene', tvIp: '192.168.10.129', wledIp: '192.168.10.141', led: 41 });
+const view = load('view', { source: 'scene', tvIp: '', wledIp: '', led: 41 });
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const spaced = name => name.replace('-', ' ');
 let tour = null; // guided setup in progress; its layout is only stored when it is finished
@@ -747,7 +747,7 @@ function tvSession(run) {
   view.tvIp = $('tvIp').value.trim();
   save();
   const log = text => { $('tvLog').textContent = text; };
-  if (!/^[\w.-]+$/.test(view.tvIp)) return log('Enter the TV address, for example 192.168.10.129.');
+  if (!/^[\w.-]+$/.test(view.tvIp)) return log('Enter the TV address, for example 192.168.1.40.');
   log('Connecting to the TV…');
   const ws = new WebSocket(`ws://${view.tvIp}:8086/`);
   let opened = false;
@@ -828,7 +828,7 @@ async function checkStrip(asked = false) {
   health = info ?? false;
   showHealth();
   const n = leds.length;
-  if (!info) return say('Check the WLED address. It must be a local one, such as 192.168.10.141.', 'bad');
+  if (!info) return say('Check the WLED address. It must be a local one, such as 192.168.1.50.', 'bad');
   if (!info.online) return say(`Nothing is answering at ${view.wledIp}. Check that the ESP32 is powered on and on Wi-Fi.`, 'bad');
   if (info.white === false && settings.rgbw) {
     // Without white LEDs, white has to be mixed from red, green and blue or it would stay dark.
