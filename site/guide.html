@@ -63,7 +63,8 @@
     <p>Open Afterglow's address, the one it showed when you connected it to Wi-Fi. The guided setup starts by itself. If it does not, press <b>Start guided setup</b>.</p><table><thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead><tbody><tr><td>Strip type</td><td>SK6812 RGBW, 5 V</td></tr><tr><td>Data pin</td><td>GPIO 2</td></tr><tr><td>Colour order</td><td>GRB. Change it if the test colours are wrong</td></tr><tr><td>Power limit</td><td>About 80% of the amps on your supply</td></tr><tr><td>Start and direction</td><td>As you planned in step 1, <b>seen from the front</b></td></tr></tbody></table>
     <p>As soon as you choose the pin, the first five LEDs should blink <b>red, green, then blue</b>. The next steps help you count the LEDs and find the corners.</p></section>
 
-  <section><h2>If something is wrong</h2>
+  <section id="help"><h2>If something is wrong</h2>
+    <h3>Lights and wiring</h3>
     <ul>
       <li><b>No light at all:</b> check for 5 V between +5V and GND on the strip, that the data wire goes to DIN, and that GPIO 2 is chosen in the panel.</li>
       <li><b>Random colours or flicker:</b> check that the board and strip both have a wire to V−, and make the green wire shorter. If it still flickers, add a 74AHCT125 chip, which makes the signal stronger.</li>
@@ -72,6 +73,18 @@
       <li><b>The far end is yellowish:</b> add power wires there, as in step 4.</li>
       <li><b>It restarts in bright scenes:</b> lower the power limit.</li>
       <li><b>The board does not start from its 5V pin:</b> some copies have two small pads marked IN-OUT that must be joined with solder first.</li>
+    </ul>
+    <h3>The Afterglow app on the TV</h3>
+    <p>The health check in the app shows how far the colours get. Fix the first red line, and the ones below it often follow.</p>
+    <ul>
+      <li><b>TV service is not running:</b> wait a few seconds, as the app starts it again. If that does not help, restart the TV by holding the power button until the logo appears.</li>
+      <li><b>Nothing answers at the address:</b> check that the ESP32 has power. Its address is in the Afterglow panel under Wi-Fi. The TV and ESP32 must be on the same home network, not a guest network.</li>
+      <li><b>The address keeps changing:</b> give the ESP32 a fixed address in your router's settings.</li>
+      <li><b>TV picture cannot be read:</b> play something and wait a few seconds. If it stays red with every app, this TV or its latest update does not allow it.</li>
+      <li><b>Colours do not arrive:</b> check that the router lets devices on your Wi-Fi reach each other. This is often called client or AP isolation, and must be off.</li>
+      <li><b>No LED pin chosen:</b> open the Afterglow panel and choose the pin your green wire is on, normally GPIO 2.</li>
+      <li><b>All green but the lights stay dark in one app:</b> some streaming apps protect their picture, so it reads as black.</li>
+      <li><b>The lights do not come back after a restart:</b> turn on <b>Start with the TV</b> and wait up to ten minutes, or open the app once.</li>
     </ul></section>
 
   <footer>Checked against <a href="https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html">Espressif's board guide</a> and <a href="https://learn.adafruit.com/adafruit-neopixel-uberguide/best-practices">Adafruit's LED strip advice</a>. <a href="./">Back to the install page</a>.</footer>

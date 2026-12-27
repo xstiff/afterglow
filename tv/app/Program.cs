@@ -39,7 +39,8 @@ namespace Afterglow
             window.KeyEvent += OnKey;
             unit = window.Size.Width / 1920f;
 
-            Text("Afterglow", 64, 140, 90, 900, Ink);
+            Picture("afterglow.png", 140, 85, 110);
+            Text("Afterglow", 64, 280, 90, 700, Ink);
             Text("Settings", 34, 140, 220, 800, Muted);
             rows[Menu.AddressRow] = Box(null, 140, 280, 860, 230, Card);
             Text("Address of your ESP32", 34, 180, 300, 700, Ink);
@@ -68,8 +69,13 @@ namespace Afterglow
                 dots[i].CornerRadius = 10 * unit;
                 checks[i] = Text("", 28, 1180, 371 + i * 72, 580, Ink, 72);
             }
-            hint = Text("", 30, 140, 820, 1640, Ink);
-            version = Text($"App {Link.Version}", 26, 140, 960, 1640, Muted);
+            hint = Text("", 30, 140, 790, 860, Ink, 160);
+
+            Box(null, 1100, 790, 680, 230, Card);
+            Picture("help.png", 1120, 810, 190);  // opens guide.html#help on the install page
+            Text("Guides and troubleshooting", 34, 1340, 815, 430, Ink, 90);
+            Text("Scan with your phone, or open xstiff.github.io/afterglow", 28, 1340, 905, 430, Muted, 90);
+            version = Text($"App {Link.Version}", 26, 140, 970, 860, Muted);
 
             menu.Address = Guess();
             Draw();
@@ -87,6 +93,11 @@ namespace Afterglow
             window.Add(view);
             return view;
         }
+
+        void Picture(string file, float x, float y, float size) => window.Add(new ImageView(Current.DirectoryInfo.SharedResource + file)
+        {
+            Position = new Position(x * unit, y * unit), Size = new Size(size * unit, size * unit),
+        });
 
         TextLabel Text(string text, float size, float x, float y, float w, Color colour, float h = 0, HorizontalAlignment align = HorizontalAlignment.Begin)
         {
