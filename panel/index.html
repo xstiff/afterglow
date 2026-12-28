@@ -114,7 +114,23 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
 .side { display: grid; grid-template-columns: 1fr auto 72px auto; gap: 6px; align-items: center; margin-bottom: 8px; }
 .side label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--chip); }
 .side button { width: 36px; padding: 8px 0; }
-.side input, select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 100%; }
+.side input { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 100%; }
+select { width: 100%; min-height: 36px; font: inherit; color: var(--ink); background: var(--canvas) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238a8f98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E") no-repeat right 12px center; border: 1px solid var(--line); border-radius: 8px; padding: 7px 34px 7px 12px; appearance: none; cursor: pointer; text-overflow: ellipsis; }
+select:hover { border-color: var(--line2); }
+/* Browsers that can style the open list. The others show their own. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { white-space: nowrap; overflow: hidden; }
+  select:open { border-color: var(--primary); }
+  select::picker-icon { display: none; }
+  ::picker(select) { margin: 4px 0; padding: 4px; max-height: 320px; color: var(--muted); background: var(--s2); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / .6); }
+  option { min-height: 34px; padding: 6px 10px; border-radius: 6px; }
+  option:is(:hover, :focus-visible) { color: var(--ink); background: var(--line); outline: none; }
+  option:checked { color: var(--ink); font-weight: 500; }
+  option::checkmark { order: 1; margin-left: auto; color: var(--ok); }
+  optgroup { font-size: 12px; color: var(--subtle); }
+  optgroup option { font-size: 14px; }
+}
 .side input { text-align: center; appearance: textfield; font-variant-numeric: tabular-nums; }
 .side input::-webkit-inner-spin-button { appearance: none; }
 .addon + .addon { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
@@ -138,10 +154,17 @@ body:not(.need-wifi)[data-page=strip] #cards { display: block; columns: 2 300px;
 body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; margin-bottom: 16px; }
 .need-wifi nav { display: none; }
 .sources label[hidden], #addonCard[hidden], #lightCard[hidden] { display: none; }
-.addonColor { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
-.addonColor input { width: 48px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+.wheel { position: relative; width: min(100%, 224px); aspect-ratio: 1; margin: 4px auto 14px; border-radius: 50%; cursor: crosshair; touch-action: none;
+  background: radial-gradient(closest-side, #fff, rgb(255 255 255 / 0)), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.wheel span { position: absolute; width: 26px; height: 26px; margin: -13px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), 0 2px 8px rgb(0 0 0 / .5); pointer-events: none; }
+.swatches { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 14px; }
+.swatches button { flex: 0 1 32px; aspect-ratio: 1; min-width: 0; padding: 0; border-radius: 50%; border-color: var(--line2); background: var(--c); }
+.colour summary { display: flex; justify-content: space-between; align-items: center; list-style: none; }
+.colour summary::-webkit-details-marker { display: none; }
+.colour summary::after { content: ""; width: 48px; height: 28px; border: 1px solid var(--line2); border-radius: 8px; background: var(--c); }
+#lightControls .sources { margin: 4px 0 14px; }
 #addonControls summary { cursor: pointer; font-size: 13px; color: var(--muted); margin: 4px 0 10px; }
-@media (max-width: 860px) { body main { grid-template-columns: minmax(0, 1fr) !important; } body[data-page=strip] #view { position: static; } body:not([data-page=lights], .touring) #stage { height: 220px !important; } main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
+@media (max-width: 860px) { body:not(.need-wifi, .touring)[data-page=lights] :is(#view, #cards) { display: contents; } [data-page=lights] .stage { order: -2; } [data-page=lights] :is(#lightCard, #addonCard) { order: -1; } body main { grid-template-columns: minmax(0, 1fr) !important; } body[data-page=strip] #view { position: static; } body:not(.touring) #stage { height: 220px !important; } main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
 </style>
 </head>
 <body>
@@ -791,6 +814,63 @@ async function catchUp() {
   settings = fromBoard(now);
   refresh.forEach(f => f()); showStrip(); layoutChanged();
 }
+// --- Colour wheel: drag to change, nothing to open or close ---
+const toHex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+const fromHex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const QUICK = { 'Warm white': '#ffb464', White: '#ffffff', Red: '#ff0000', Orange: '#ff7800', Green: '#00ff00', Cyan: '#00ffff', Blue: '#0000ff', Pink: '#ff00a0' };
+// Calls fn with the newest value only, one call at a time, so dragging never builds up a queue.
+function newest(fn, pauseMs) {
+  let next = null, busy = false;
+  return async value => {
+    next = [value];
+    if (busy) return;
+    busy = true;
+    while (next) { const [v] = next; next = null; await fn(v); await new Promise(done => setTimeout(done, pauseMs)); }
+    busy = false;
+  };
+}
+// changed gets [r, g, b] for every move. shade adds a slider for darker colours, for lights without their own brightness.
+function colourWheel(label, rgb, changed, shade) {
+  let v = shade ? Math.max(...rgb) / 255 : 1, sat = 0, h = 0;
+  const place = ([r, g, b]) => {
+    const top = Math.max(r, g, b), d = top - Math.min(r, g, b);
+    sat = top ? d / top : 0;
+    if (d) h = ((top === r ? (g - b) / d : top === g ? 2 + (b - r) / d : 4 + (r - g) / d) / 6 + 1) % 1;
+  };
+  place(rgb);
+  const thumb = element('span'), wheel = element('div', { className: 'wheel', tabIndex: 0 }, thumb);
+  const dark = element('input', { type: 'range', min: 0, max: 100, value: v * 100 }), percent = element('output');
+  wheel.setAttribute('role', 'slider'); wheel.setAttribute('aria-label', `${label}: left and right change the colour, up and down how strong it is`);
+  wheel.setAttribute('aria-valuemin', 0); wheel.setAttribute('aria-valuemax', 359);
+  dark.setAttribute('aria-label', `${label}: brightness`);
+  const show = send => {
+    const full = hue(h).map(c => 255 + (c - 255) * sat), colour = full.map(c => Math.round(c * v));
+    thumb.style.left = `${50 + 50 * sat * Math.cos(h * 2 * Math.PI)}%`; thumb.style.top = `${50 + 50 * sat * Math.sin(h * 2 * Math.PI)}%`;
+    thumb.style.background = toHex(full); percent.textContent = `${Math.round(v * 100)}%`;
+    wheel.setAttribute('aria-valuenow', Math.round(h * 360) % 360); wheel.setAttribute('aria-valuetext', `${Math.round(h * 360) % 360} degrees, ${Math.round(sat * 100)}% strong`);
+    if (send) changed(colour);
+  };
+  const move = e => {
+    const box = wheel.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 2 - 1, y = (e.clientY - box.top) / box.height * 2 - 1;
+    sat = Math.min(1, Math.hypot(x, y)); if (sat) h = (Math.atan2(y, x) / 2 / Math.PI + 1) % 1;
+    show(true);
+  };
+  wheel.onpointerdown = e => { if (e.button) return; wheel.setPointerCapture(e.pointerId); move(e); };
+  wheel.onpointermove = e => { if (wheel.hasPointerCapture(e.pointerId)) move(e); };
+  wheel.onkeydown = e => {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (!step) return;
+    e.preventDefault(); h = (h + step[0] / 72 + 1) % 1; sat = Math.min(1, Math.max(0, sat + step[1] / 20)); show(true);
+  };
+  dark.oninput = () => { v = dark.valueAsNumber / 100; show(true); };
+  const quick = element('div', { className: 'swatches' }, ...Object.entries(QUICK).map(([name, hex]) => {
+    const b = element('button', { type: 'button', title: name, onclick: () => { place(fromHex(hex)); if (!v) { v = 1; dark.value = 100; } show(true); } });
+    b.setAttribute('aria-label', name); b.style.setProperty('--c', hex);
+    return b;
+  }));
+  show(false);
+  return element('div', {}, wheel, ...(shade ? [element('div', { className: 'row' }, element('span', { textContent: 'Brightness' }), percent, dark)] : []), quick);
+}
 // --- Controls an add-on offers ---
 let shownControls = null;
 function controlRow(v, c) {
@@ -798,6 +878,10 @@ function controlRow(v, c) {
     v.note = '';
     try { await c.set(value); if (c.reload) loadControls(v); } catch (e) { v.note = e.message; showAddons(); }
   };
+  if (c.type === 'buttons') {
+    return element('div', { className: 'sources', role: 'group', ariaLabel: c.label }, ...c.options.map(([value, name]) =>
+      element('label', {}, element('input', { type: 'radio', name: `control-${c.id}`, value, checked: value === c.value, onchange: () => send(value) }), name)));
+  }
   if (c.type === 'choice') {
     const select = element('select', { title: c.hint ?? '' }), groups = {};
     for (const [value, name, group] of c.options) (group ? groups[group] ??= select.appendChild(element('optgroup', { label: group })) : select).append(option(value, name));
@@ -811,32 +895,51 @@ function controlRow(v, c) {
     return element('label', { className: 'check', title: c.hint ?? '' }, input, c.label);
   }
   if (c.type === 'color') {
-    const input = element('input', { type: 'color', value: c.value });
-    input.onchange = () => send(input.value);
-    return element('label', { className: 'addonColor', title: c.hint ?? '' }, c.label, input);
+    if (c.open) return colourWheel(c.label, fromHex(c.value), rgb => c.set(toHex(rgb)));
+    const push = newest(send, 80), row = element('details', { className: 'colour', title: c.hint ?? '' }, element('summary', { textContent: c.label }));
+    row.style.setProperty('--c', c.value);
+    row.append(colourWheel(c.label, fromHex(c.value), rgb => { row.style.setProperty('--c', toHex(rgb)); push(toHex(rgb)); }, true));
+    return row;
   }
   const text = n => `${Math.round(n * 100) / 100}${c.unit ?? ''}`;
   const input = element('input', { type: 'range', min: c.min, max: c.max, step: c.step, id: `addon-${c.id}` }), value = element('output', { textContent: text(c.value) });
   input.value = c.value;
-  input.oninput = () => { value.textContent = text(input.valueAsNumber); };
-  input.onchange = () => send(input.valueAsNumber);
+  input.oninput = () => { value.textContent = text(input.valueAsNumber); if (c.live) send(input.valueAsNumber); };
+  if (!c.live) input.onchange = () => send(input.valueAsNumber);
   return element('div', { className: 'row', title: c.hint ?? '' }, element('label', { textContent: c.label, htmlFor: input.id }), value, input);
 }
 // The board's own light. Redrawn when something else changed it, for example Home Assistant.
 let lightDrawn = '';
+async function sendLight(light) {
+  let ok = false;
+  try { ok = (await fetch('/api/mode', { method: 'POST', body: JSON.stringify({ light }) })).ok; } catch { /* shown below */ }
+  savedAt = performance.now();
+  $('saveError').hidden = ok;
+}
 function showLight() {
-  const light = settings.light, now = JSON.stringify(light);
-  if (now === lightDrawn || $('lightControls').contains(document.activeElement)) return;
+  const light = settings.light, now = JSON.stringify([light.effect, light.color, light.brightness, light.speed]);
+  if (now === lightDrawn || $('lightControls').querySelector(':active')) return;
   lightDrawn = now;
-  const set = key => value => { settings.light = { ...settings.light, [key]: value }; lightDrawn = JSON.stringify(settings.light); save(); };
-  const names = { solid: 'Solid colour', rainbow: 'Rainbow', breathing: 'Breathing', wave: 'Wave', candle: 'Candle' };
-  const hex = '#' + light.color.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+  // The board shows every change at once and saves it when they stop.
+  const set = key => {
+    const push = newest(value => sendLight({ [key]: value }), 30);
+    return value => {
+      settings.light = { ...settings.light, [key]: value };
+      const { effect, color, brightness, speed } = settings.light;
+      lightDrawn = JSON.stringify([effect, color, brightness, speed]);
+      savedAt = performance.now();
+      push(value);
+      if (key === 'effect') { lightDrawn = ''; showLight(); $('lightControls').querySelector(':checked').focus(); }
+    };
+  };
+  const names = { solid: 'Solid', rainbow: 'Rainbow', breathing: 'Breathing', wave: 'Wave', candle: 'Candle' };
+  const setColor = set('color');
   $('lightControls').replaceChildren(...[
-    { id: 'effect', label: 'Pattern', type: 'choice', value: light.effect, options: board.effects.map(e => [e, names[e] ?? e]), set: set('effect') },
-    { id: 'color', label: 'Colour, not used by Rainbow', type: 'color', value: hex, set: v => set('color')([1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16))) },
-    { id: 'light-brightness', label: 'Brightness', type: 'range', min: 0, max: 100, step: 1, unit: '%', value: light.brightness, set: set('brightness') },
-    { id: 'speed', label: 'Pattern speed', type: 'range', min: 1, max: 100, step: 1, value: light.speed, set: set('speed') },
-  ].map(c => controlRow({}, c)));
+    { id: 'effect', label: 'Pattern', type: 'buttons', value: light.effect, options: board.effects.map(e => [e, names[e] ?? e]), set: set('effect') },
+    light.effect !== 'rainbow' && { id: 'color', label: 'Colour', type: 'color', open: true, value: toHex(light.color), set: v => setColor(fromHex(v)) },
+    { id: 'light-brightness', label: 'Brightness', type: 'range', live: true, min: 0, max: 100, step: 1, unit: '%', value: light.brightness, set: set('brightness') },
+    light.effect !== 'solid' && { id: 'speed', label: 'Speed', type: 'range', live: true, min: 1, max: 100, step: 1, value: light.speed, set: set('speed') },
+  ].filter(Boolean).map(c => controlRow({}, c)));
 }
 async function loadControls(v) {
   if (!v.addon.controls) return;

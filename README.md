@@ -62,6 +62,7 @@ Then add your board:
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how to build and test each part, the format of the colour packets, and
 how to publish a version. See [CONTRIBUTING.md](CONTRIBUTING.md) before sending changes.
+[DESIGN.md](DESIGN.md) describes how everything looks, and [AGENTS.md](AGENTS.md) is for coding agents.
 
 ## Licence
 
