@@ -105,11 +105,15 @@ export function mapColors(raw, s) {
   });
 }
 
-// Frame-rate independent smoothing; ms is the time constant.
+// Frame-rate independent smoothing; ms is the time constant. Big jumps, such as a cut to another
+// scene, go up to four times as fast, so the light is calm without being late.
 export function smooth(prev, next, dtMs, ms) {
   if (!prev || ms <= 0) return next;
-  const a = 1 - Math.exp(-dtMs / ms);
-  return next.map((c, i) => c.map((v, k) => prev[i][k] + (v - prev[i][k]) * a));
+  return next.map((c, i) => {
+    const jump = Math.max(...c.map((v, k) => Math.abs(v - prev[i][k])));
+    const a = 1 - Math.exp(-dtMs * (1 + 3 * Math.min(1, jump / 128)) / ms);
+    return c.map((v, k) => prev[i][k] + (v - prev[i][k]) * a);
+  });
 }
 
 // How a linear LED value looks on an sRGB-like monitor.

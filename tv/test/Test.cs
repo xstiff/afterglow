@@ -40,33 +40,46 @@ static class Check
         var screen = new FakeScreen { Colour = (x, y) => new[] { (byte)(x * 255), (byte)(y * 255), (byte)7 } };
         var edges = new Edges();
         edges.Use(new[] { true, true, true, true });
-        for (int side = 0; side < 4; side++) await edges.Update(screen, side);
+        async Task Rounds(int n) { for (int i = 0; i < n; i++) await edges.Step(screen); }
+        await Rounds(12);  // 3 groups a side with 3 slots, taking turns
         byte[] p = edges.Packet();
-        That(p.Take(7).SequenceEqual(new byte[] { 65, 71, 1, 8, 5, 8, 5 }) && p.Length == 7 + 26 * 3, "packet header");
-        That(p[7] < p[7 + 7 * 3] && p[8] == 12, "top runs left to right near the top");
-        That(p[7 + 8 * 3 + 1] < p[7 + 12 * 3 + 1] && p[7 + 8 * 3] == 242, "right runs top to bottom near the right");
+        That(p.Take(7).SequenceEqual(new byte[] { 65, 71, 1, 6, 4, 6, 4 }) && p.Length == 7 + 20 * 3, "packet header");
+        That(p[7] < p[7 + 5 * 3] && p[8] == 12, "top runs left to right near the top");
+        That(p[7 + 6 * 3 + 1] < p[7 + 9 * 3 + 1] && p[7 + 6 * 3] == 242, "right runs top to bottom near the right");
 
         // Only the sides with LEDs
         edges.Use(new[] { false, false, true, false });
-        That(edges.Packet().Length == 7 + 8 * 3 && edges.Packet()[5] == 8, "bottom only");
+        That(edges.Packet().Length == 7 + 6 * 3 && edges.Packet()[5] == 6, "bottom only");
 
         // Black bars: read further in, and return to the edge when the bar goes away
         double bar = .12;
         screen.Colour = (x, y) => y > 1 - bar ? new byte[3] : new byte[] { 200, 100, 50 };
-        await edges.Update(screen, Edges.Bottom);
+        await Rounds(6);
         That(edges.Packet()[7] == 200, "looks above a black bar");
         bar = 0;
         screen.Colour = (x, y) => y > .9 ? new byte[] { 9, 90, 9 } : new byte[] { 200, 100, 50 };
-        for (int i = 0; i < 20; i++) await edges.Update(screen, Edges.Bottom);
+        await Rounds(3 * 4 + 3);
         That(edges.Packet()[8] == 90, "returns to the edge");
 
         // A dark scene is dark, and unreadable points keep their colour
         screen.Colour = (x, y) => null;
-        await edges.Update(screen, Edges.Bottom);
+        await Rounds(3);
         That(edges.Packet()[8] == 90, "keeps the last colour");
         screen.Colour = (x, y) => new byte[3];
-        await edges.Update(screen, Edges.Bottom);
+        await Rounds(3);
         That(edges.Packet().Skip(7).All(b => b == 0), "dark scene");
+
+        // Every step already shows something new, whatever number of points the TV reads at once
+        foreach (int slots in new[] { 1, 2, 3, 5, 8, 20 })
+        {
+            var one = new Edges();
+            var all = new FakeScreen { Slots = slots, Colour = (x, y) => new byte[] { 50, 60, 70 } };
+            one.Use(new[] { true, true, true, true });
+            await one.Step(all);
+            That(one.Packet().Skip(7).Count(b => b == 50) == (6 + (6 + slots - 1) / slots - 1) / ((6 + slots - 1) / slots), "one step, slots " + slots);
+            for (int i = 0; i < 4 * 8; i++) await one.Step(all);
+            That(one.Packet().Skip(7).All(b => b >= 50), "all points read, slots " + slots);
+        }
 
         That(Link.SidesWithLeds("{}").SequenceEqual(new[] { false, false, true, false }), "default side");
         That(Link.SidesWithLeds("{\"gaps\":{\"top\":[1,2],\"left\":[0,0]},\"top\":0,\"right\":40, \"bottom\": 0,\"left\":100}").SequenceEqual(new[] { false, true, false, true }), "sides from settings");
@@ -81,8 +94,42 @@ static class Check
         That(menu.Address == "192.168.11.19" && !menu.Editing && menu.Press("XF86Back") == null, "back cancels, then leaves");
         menu.Press("Down");
         That(menu.Press("Return") == "autostart=0" && menu.Press("Return") == "autostart=1", "autostart tick box");
-        menu.Press("Down"); menu.Press("Down");
+        menu.Press("Down");
         That(menu.Press("Return") == "send=0" && !menu.Send, "send tick box");
+
+        menu.Press("Down");
+        That(menu.Press("Return") == "" && menu.Testing && menu.Picture == 0, "opens the test pictures");
+        That(menu.Press("Left") == "" && menu.Picture == TestPicture.Count - 1 && menu.Press("Return") == "" && menu.Picture == 0, "left and OK go round");
+        That(menu.Press("XF86Back") == "" && !menu.Testing && menu.Press("XF86Back") == null, "back closes the picture, then leaves");
+
+        // Test pictures: reads what the TV service sends, and compares it with the picture
+        That(TestPicture.Names.Length == TestPicture.Count && TestPicture.Hints.Length == TestPicture.Count, "every picture has a name and a hint");
+        byte[] Send(Func<double, double, byte[]> colour)
+        {
+            var e = new Edges();
+            e.Use(new[] { true, true, true, true });
+            var s = new FakeScreen { Slots = 8, Colour = colour };
+            for (int i = 0; i < 4; i++) e.Step(s).Wait();
+            return e.Packet();
+        }
+        That(TestPicture.Samples(Send((x, y) => new byte[3])).Count == 20 && TestPicture.Samples(new byte[] { 65, 71, 1, 8, 0, 0, 0 }).Count == 0 && TestPicture.Samples(null).Count == 0, "samples of a packet");
+        var corners = TestPicture.Samples(Send((x, y) => TestPicture.CornerColour(x > .5, y > .5)));
+        var swapped = TestPicture.Samples(Send((x, y) => TestPicture.CornerColour(x < .5, y > .5)));
+        That(TestPicture.Fits(TestPicture.Corners, 5, corners) == true && TestPicture.Fits(TestPicture.Corners, 5, swapped) == false, "corners");
+        for (int i = 0; i < 4; i++)
+        {
+            double at = i * TestPicture.StepSeconds + 1;
+            var dim = TestPicture.Samples(Send((x, y) => TestPicture.StepColour(at).Select(v => (byte)(v * .6 + 20)).ToArray()));
+            That(TestPicture.Fits(TestPicture.Colours, at, dim) == true && TestPicture.Fits(TestPicture.Colours, at + 2, dim) == false, "colour " + TestPicture.StepName(at));
+        }
+        That(TestPicture.Fits(TestPicture.Colours, 2.1, corners) == null && TestPicture.Fits(TestPicture.Rainbow, 5, corners) == null, "not compared while changing");
+        const string tv = "{\"output\":true,\"tvFps\":59,\"source\":\"tv\",\"watts\":6.1,\"mode\":\"tv\"}";
+        That(TestPicture.Verdict(tv, true)[0] == '+' && TestPicture.Verdict(tv, false)[0] == '-' && TestPicture.Verdict("", null)[0] == '-' && TestPicture.Verdict(null, null)[0] == '?', "verdicts");
+        That(TestPicture.Verdict(tv.Replace("\"mode\":\"tv\"", "\"mode\":\"ledfx\""), true).Contains("ledfx") && TestPicture.Verdict(tv.Replace("true", "false"), true)[0] == '-', "says what is wrong");
+        That(TestPicture.Numbers(tv).StartsWith("59 ") && TestPicture.Numbers(tv).EndsWith("about 6.1 W") && TestPicture.Numbers("") == "", "numbers");
+        var flash = new TestPicture();
+        for (double at = 0; at < 9; at += .02) flash.Seen(at, TestPicture.FlashOn(Math.Max(0, at - .13)) ? 200 : 5);
+        That(flash.Delay >= 130 && flash.Delay <= 150, "delay " + flash.Delay);
 
         string manifest = System.IO.File.ReadAllText(System.IO.Path.Combine(Here(), "../app/tizen-manifest.xml"));
         That(manifest.Contains($" version=\"{Link.Version}\""), "same version in the manifest: " + Link.Version);

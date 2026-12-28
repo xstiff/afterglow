@@ -158,10 +158,15 @@ inline void mapColors(const Rgb* raw, size_t n, const Colour& s, Rgbw* out) {
   }
 }
 
-// Moves now towards target. ms is the time constant, so the speed does not depend on frame rate.
+// Moves now towards target. ms is the time constant, so the speed does not depend on frame rate. Big
+// jumps, such as a cut to another scene, go up to four times as fast, so the light is calm without being late.
 inline void smooth(Rgbw* now, const Rgbw* target, size_t n, float dtMs, float ms) {
-  const float a = ms <= 0 ? 1 : 1 - expf(-dtMs / ms);
-  for (size_t i = 0; i < n; i++) for (int k = 0; k < 4; k++) now[i].v[k] += (target[i].v[k] - now[i].v[k]) * a;
+  for (size_t i = 0; i < n; i++) {
+    float jump = 0;
+    for (int k = 0; k < 4; k++) jump = fmaxf(jump, fabsf(target[i].v[k] - now[i].v[k]));
+    const float a = ms <= 0 ? 1 : 1 - expf(-dtMs * (1 + 3 * fminf(1, jump / 128)) / ms);
+    for (int k = 0; k < 4; k++) now[i].v[k] += (target[i].v[k] - now[i].v[k]) * a;
+  }
 }
 
 // Dims all LEDs evenly when they would draw more than the limit. Returns the current in mA.

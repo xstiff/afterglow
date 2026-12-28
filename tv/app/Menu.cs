@@ -5,7 +5,7 @@ namespace Afterglow
     /// <summary>What the remote's keys do on the settings screen, without any drawing.</summary>
     public sealed class Menu
     {
-        public const int AddressRow = 0, AutostartRow = 1, SendRow = 2;
+        public const int AddressRow = 0, AutostartRow = 1, SendRow = 2, TestRow = 3;
 
         readonly int[] parts = new int[4];
         int[] before;
@@ -16,6 +16,8 @@ namespace Afterglow
         public int Part { get; private set; } = 3;
         public bool Autostart { get; set; } = true;
         public bool Send { get; set; } = true;
+        public bool Testing { get; private set; }  // a test picture covers the screen
+        public int Picture { get; private set; }
 
         public int this[int i] => parts[i];
         public string Address
@@ -36,15 +38,30 @@ namespace Afterglow
         public string Press(string key)
         {
             if (Editing) return PressEditing(key);
+            if (Testing) return PressTesting(key);
             switch (key)
             {
                 case "Up": Row = Math.Max(0, Row - 1); return "";
-                case "Down": Row = Math.Min(SendRow, Row + 1); return "";
+                case "Down": Row = Math.Min(TestRow, Row + 1); return "";
                 case "Return":
                     if (Row == AddressRow) { Edit(); return ""; }
                     if (Row == AutostartRow) { Autostart = !Autostart; return "autostart=" + (Autostart ? "1" : "0"); }
+                    if (Row == TestRow) { Testing = true; return ""; }
                     Send = !Send;
                     return "send=" + (Send ? "1" : "0");
+                default: return null;
+            }
+        }
+
+        string PressTesting(string key)
+        {
+            switch (key)
+            {
+                case "Left": Picture = (Picture + TestPicture.Count - 1) % TestPicture.Count; return "";
+                case "Right":
+                case "Return": Picture = (Picture + 1) % TestPicture.Count; return "";
+                case "XF86Back":
+                case "Escape": Testing = false; return "";
                 default: return null;
             }
         }

@@ -266,6 +266,8 @@ static uint8_t shown[MAX_LEDS * 4];  // what the LEDs show right now, R G B W ea
 static size_t shownCount;
 static double usedWh;  // energy the LEDs used since the start. Guarded by `lock`.
 
+static TaskHandle_t renderer;  // woken when new colours arrive
+
 static void render(void*) {
   static Spot spots[MAX_LEDS];
   static Rgb raw[MAX_LEDS];
@@ -362,9 +364,10 @@ static void render(void*) {
     }
     frames++;
     if (t - second >= 1000000) { renderFps = frames; drawnMa = int(sumMa / frames + .5); frames = 0; sumMa = 0; second = t; }
-    // At most 100 frames a second. The pause is also the quiet time that makes the LEDs latch.
+    // 100 frames a second, and sooner when new colours arrive. The first 2 ms are the quiet time that makes the LEDs latch.
     const int64_t spentMs = (esp_timer_get_time() - t) / 1000;
-    vTaskDelay(pdMS_TO_TICKS(std::max<int64_t>(2, 10 - spentMs)));
+    vTaskDelay(pdMS_TO_TICKS(2));
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(std::max<int64_t>(0, 8 - spentMs)));
   }
 }
 
@@ -391,11 +394,14 @@ static void receiveAddon(void*) {
     const size_t used = size > 0 ? readDdp(data, size, rgb) : 0;
     if (size > 0) packets += size + UDP_HEADERS;
     if (!used) continue;
-    Guard g;
-    memcpy(addon.data, rgb, used);
-    addon.size = used;
-    addon.arrived(esp_timer_get_time(), packets);
+    {
+      Guard g;
+      memcpy(addon.data, rgb, used);
+      addon.size = used;
+      addon.arrived(esp_timer_get_time(), packets);
+    }
     packets = 0;
+    xTaskNotifyGive(renderer);
   }
 }
 
@@ -408,11 +414,14 @@ static void receiveFrames(void*) {
     const int size = recvfrom(s, data, sizeof data, 0, reinterpret_cast<sockaddr*>(&from), &length);
     Frame f;
     if (size > 0 && size_t(size) <= MAX_FRAME && f.parse(data, size)) {
-      Guard g;
-      memcpy(picture.data, data, size);
-      picture.size = size;
-      picture.arrived(esp_timer_get_time(), size + UDP_HEADERS);
-      frameFrom = from.sin_addr.s_addr;
+      {
+        Guard g;
+        memcpy(picture.data, data, size);
+        picture.size = size;
+        picture.arrived(esp_timer_get_time(), size + UDP_HEADERS);
+        frameFrom = from.sin_addr.s_addr;
+      }
+      xTaskNotifyGive(renderer);
     }
   }
 }
@@ -966,7 +975,7 @@ extern "C" void app_main() {
   startWifi();
   xTaskCreate(update, "update", 10240, nullptr, 3, &updater);
   startWeb();
-  xTaskCreatePinnedToCore(render, "render", 6144, nullptr, 10, nullptr, 1);
+  xTaskCreatePinnedToCore(render, "render", 6144, nullptr, 10, &renderer, 1);
   xTaskCreate(receiveFrames, "tv", 4096, nullptr, 8, nullptr);
   xTaskCreate(receiveAddon, "addon", 4096, nullptr, 8, nullptr);
   ESP_LOGI(TAG, "Afterglow %s ready, %u bytes free", VERSION, unsigned(esp_get_free_heap_size()));

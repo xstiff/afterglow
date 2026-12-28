@@ -88,7 +88,8 @@ assert.deepEqual(reds({ group: 3 }).slice(0, 4), [1, 1, 1, 4]);
 assert.equal(reds({ blackLevel: 10 })[10], 0);
 assert.deepEqual(mapColors([[200, 150, 100]], { ...plain, rgbw: true })[0].map(Math.round), [100, 50, 0, 100]);
 assert.equal(smooth([[0, 0, 0, 0]], [[100, 0, 0, 0]], 100, 0)[0][0], 100);
-assert.ok(Math.abs(smooth([[0, 0, 0, 0]], [[100, 0, 0, 0]], 100, 100)[0][0] - 63.2) < 0.1);
+assert.ok(Math.abs(smooth([[0, 0, 0, 0]], [[1, 0, 0, 0]], 100, 100)[0][0] - .64) < .01);
+assert.ok(Math.abs(smooth([[0, 0, 0, 0]], [[200, 0, 0, 0]], 25, 100)[0][0] - 126.4) < .1); // big jumps are four times as fast
 assert.deepEqual(toScreen([0, 0, 0, 255]), [255, 255, 255]);
 
 // Layout: consecutive LEDs must be neighbours all the way round, from the chosen corner

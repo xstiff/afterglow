@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- Also in app/tizen-manifest.xml. The test checks that they match. -->
-    <Version>0.1.0</Version>
+    <Version>0.1.3</Version>
   </PropertyGroup>
 </Project>

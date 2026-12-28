@@ -11,7 +11,7 @@ using Tizen.NUI.BaseComponents;
 
 namespace Afterglow
 {
-    /// <summary>The settings screen: the ESP32's address, two tick boxes and a health check. The service does the work.</summary>
+    /// <summary>The settings screen: the ESP32's address, two tick boxes, a health check and test pictures. The service does the work.</summary>
     class Program : NUIApplication
     {
         const string Service = "io.github.xstiff.afterglow.service";
@@ -21,7 +21,7 @@ namespace Afterglow
 
         readonly Menu menu = new Menu();
         readonly Queue<string> changes = new Queue<string>();  // each is sent until the service answers
-        readonly View[] rows = new View[3], parts = new View[4], ticks = new View[2], dots = new View[5];
+        readonly View[] rows = new View[4], parts = new View[4], ticks = new View[2], dots = new View[5];
         readonly TextLabel[] numbers = new TextLabel[4], checks = new TextLabel[5];
         TextLabel summary, hint, version;
         UdpClient udp;
@@ -30,6 +30,7 @@ namespace Afterglow
         int silent;
         float unit;
         Window window;
+        TestScreen test;
 
         protected override void OnCreate()
         {
@@ -60,6 +61,10 @@ namespace Afterglow
                 Text(names[i], 34, 260, y, 700, Ink, 100);
             }
 
+            rows[Menu.TestRow] = Box(null, 140, 780, 860, 100, Card);
+            Text("Test pictures", 34, 260, 780, 700, Ink, 100);
+            Text("▶", 30, 194, 780, 60, Good, 100);
+
             Text("Health check", 34, 1100, 220, 700, Muted);
             Box(null, 1100, 280, 680, 480, Card);
             summary = Text("Starting…", 40, 1140, 300, 600, Ink, 70);
@@ -69,7 +74,7 @@ namespace Afterglow
                 dots[i].CornerRadius = 10 * unit;
                 checks[i] = Text("", 28, 1180, 371 + i * 72, 580, Ink, 72);
             }
-            hint = Text("", 30, 140, 790, 860, Ink, 160);
+            hint = Text("", 28, 140, 885, 860, Ink, 85);
 
             Box(null, 1100, 790, 680, 230, Card);
             Picture("help.png", 1120, 810, 190);  // opens guide.html#help on the install page
@@ -77,6 +82,7 @@ namespace Afterglow
             Text("Scan with your phone, or open xstiff.github.io/afterglow", 28, 1340, 905, 430, Muted, 90);
             version = Text($"App {Link.Version}", 26, 140, 970, 860, Muted);
 
+            test = new TestScreen(window, unit, Current.DirectoryInfo.SharedResource);
             menu.Address = Guess();
             Draw();
             StartService();
@@ -195,7 +201,7 @@ namespace Afterglow
             string change = menu.Press(key);
             if (change == null)
             {
-                if (key == "XF86Back" || key == "Escape") Exit();  // the service keeps running
+                if (!menu.Testing && (key == "XF86Back" || key == "Escape")) Exit();  // the service keeps running
                 return;
             }
             if (change != "") changes.Enqueue(change);
@@ -204,7 +210,8 @@ namespace Afterglow
 
         void Draw()
         {
-            for (int i = 0; i < 3; i++) rows[i].BackgroundColor = i == menu.Row && !menu.Editing ? Accent : Card;
+            if (menu.Testing) test.Show(menu.Picture, menu.Address); else test.Hide();
+            for (int i = 0; i < 4; i++) rows[i].BackgroundColor = i == menu.Row && !menu.Editing ? Accent : Card;
             for (int i = 0; i < 4; i++)
             {
                 numbers[i].Text = menu[i].ToString();
@@ -215,12 +222,14 @@ namespace Afterglow
             hint.Text = menu.Editing ? "Left and right choose a number, up and down change it. OK saves, Back cancels."
                 : menu.Row == Menu.AddressRow ? "Press OK to change the address."
                 : menu.Row == Menu.AutostartRow ? "Press OK to change. When on, Afterglow comes back by itself after the TV restarts. This can take a few minutes."
+                : menu.Row == Menu.TestRow ? "Press OK to fill the screen with a test picture and see whether the LEDs follow."
                 : "Press OK to change. When off, the TV sends nothing and the LEDs go dark.";
         }
 
         protected override void OnTerminate()
         {
             timer?.Stop();
+            test?.Hide();
             udp?.Close();
             base.OnTerminate();
         }

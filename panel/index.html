@@ -204,10 +204,10 @@ body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; marg
     <section class="card" data-on="lights">
       <h2>Signal</h2>
       <dl>
-        <div title="How many new pictures arrive every second"><dt>Frames per second</dt><dd id="fps"></dd></div>
-        <div class="on-board-only" title="Average time between two pictures"><dt>Time per frame</dt><dd id="frameTime"></dd></div>
-        <div title="The longest wait for a new picture in the last two seconds. Much longer than the time per frame means stutter"><dt>Longest wait</dt><dd id="gap"></dd></div>
-        <div class="on-board-only" title="From a picture arriving to the LEDs showing it, without smoothing"><dt>Delay on the board</dt><dd id="delay"></dd></div>
+        <div title="How often new colours arrive. A TV reads its picture a few spots at a time, so each update can bring part of the edge"><dt>Updates per second</dt><dd id="fps"></dd></div>
+        <div class="on-board-only" title="Average time between two updates"><dt>Time per update</dt><dd id="frameTime"></dd></div>
+        <div title="The longest wait for new colours in the last two seconds. Much longer than the time per update means stutter"><dt>Longest wait</dt><dd id="gap"></dd></div>
+        <div class="on-board-only" title="From new colours arriving to the LEDs showing them, without smoothing"><dt>Delay on the board</dt><dd id="delay"></dd></div>
         <div class="on-board-only" title="What the colours use on your network"><dt>Network speed</dt><dd id="network"></dd></div>
         <div class="on-board-only" title="How well the board receives your Wi-Fi"><dt>Wi-Fi strength</dt><dd id="wifiStrength"></dd></div>
         <div class="on-board-only" title="How often the LEDs are updated. Extra updates make changes smooth"><dt>LED updates</dt><dd id="ledRate"></dd></div>

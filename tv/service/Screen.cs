@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -36,6 +37,8 @@ namespace Afterglow
         Limits limits;
         readonly SetPosition setPosition;
         readonly GetPixel getPixel;
+        byte[][] before;  // what the last read found
+        readonly Dictionary<(double, double), byte[][]> known = new Dictionary<(double, double), byte[][]>();  // the last colours by first point
 
         Screen(Limits limits, SetPosition setPosition, GetPixel getPixel)
         {
@@ -67,10 +70,26 @@ namespace Afterglow
             {
                 placed[i] = setPosition(i, Corner(points[i].X, limits.Width, limits.SpotWidth), Corner(points[i].Y, limits.Height, limits.SpotHeight)) >= 0;
             }
-            if (limits.SettleMs > 0) await Task.Delay(limits.SettleMs).ConfigureAwait(false);
+            // The colours of the new places come with the next picture. On an S85F that was always within 13 of the
+            // 20 ms it asks for. A read that is too early gives the previous places. When it looks like that,
+            // and not like what was here before, wait the rest and read again.
+            int early = limits.SettleMs * 7 / 10;
+            if (early > 0) await Task.Delay(early).ConfigureAwait(false);
+            byte[][] found = await Get(placed).ConfigureAwait(false);
+            known.TryGetValue(points[0], out byte[][] here);
+            if (early > 0 && Alike(found, before) && !(here != null && Alike(found, here)))
+            {
+                await Task.Delay(limits.SettleMs - early).ConfigureAwait(false);
+                found = await Get(placed).ConfigureAwait(false);
+            }
+            before = known[points[0]] = found;
+            return found;
+        }
 
-            var found = new byte[points.Length][];
-            for (int i = 0; i < points.Length; i++)
+        async Task<byte[][]> Get(bool[] placed)
+        {
+            var found = new byte[placed.Length][];
+            for (int i = 0; i < placed.Length; i++)
             {
                 for (int attempt = 0; placed[i] && found[i] == null && attempt < Tries; attempt++)
                 {
@@ -82,6 +101,18 @@ namespace Afterglow
                 }
             }
             return found;
+        }
+
+        // Nearly the same colours at every spot. The picture may have moved on a little since.
+        static bool Alike(byte[][] a, byte[][] b)
+        {
+            if (b == null) return false;
+            for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+            {
+                if (a[i] == null || b[i] == null) continue;
+                if (Math.Abs(a[i][0] - b[i][0]) + Math.Abs(a[i][1] - b[i][1]) + Math.Abs(a[i][2] - b[i][2]) > 12) return false;
+            }
+            return true;
         }
 
         static bool Valid(int v) => v >= 0 && v <= 1023;

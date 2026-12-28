@@ -116,17 +116,13 @@ namespace Afterglow
                         if (screen != null)
                         {
                             edges.Use(sides);
-                            for (int side = 0; side < 4 && !paused && send; side++)
-                            {
-                                if (!edges.Uses(side)) continue;
-                                clock.Restart();
-                                await edges.Update(screen, side).ConfigureAwait(false);
-                                byte[] packet = edges.Packet();
-                                await udp.SendAsync(packet, packet.Length, to, BoardPort).ConfigureAwait(false);
-                                // At most 60 a second, which is as often as the picture changes.
-                                int rest = (int)(16 - clock.ElapsedMilliseconds);
-                                if (rest > 0) await Task.Delay(rest).ConfigureAwait(false);
-                            }
+                            clock.Restart();
+                            await edges.Step(screen).ConfigureAwait(false);
+                            byte[] packet = edges.Packet();
+                            await udp.SendAsync(packet, packet.Length, to, BoardPort).ConfigureAwait(false);
+                            // For a TV that needs no pause between reads: the LEDs show at most 100 a second.
+                            int rest = (int)(10 - clock.ElapsedMilliseconds);
+                            if (rest > 0) await Task.Delay(rest).ConfigureAwait(false);
                         }
                     }
                     catch (Exception e) when (!(e is OutOfMemoryException))

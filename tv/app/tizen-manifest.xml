@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest package="io.github.xstiff.afterglow" version="0.1.0" api-version="6.5" xmlns="http://tizen.org/ns/packages">
+<manifest package="io.github.xstiff.afterglow" version="0.1.3" api-version="6.5" xmlns="http://tizen.org/ns/packages">
     <profile name="tv" />
     <!-- Both apps are in one package because Tizen 9 does not let one package start another's service. -->
     <ui-application appid="io.github.xstiff.afterglow" exec="AfterglowTv.dll" type="dotnet" multiple="false" nodisplay="false" taskmanage="true" api-version="9" launch_mode="single">

@@ -13,7 +13,7 @@ ESP32-S3, which lights an LED strip behind the TV.
 | Part | Status |
 |---|---|
 | ESP32-S3 firmware with setup, control panel and wireless updates | Works on a real board with a WS2811 strip. SK6812 and the others are not yet tried |
-| Samsung TV app | Works on a Samsung S85F (2025), at about 12 frames per second. Other models are not yet tried |
+| Samsung TV app | Works on a Samsung S85F (2025), with about 60 colour updates per second. Other models are not yet tried |
 | [Home Assistant](https://github.com/xstiff/ha-afterglow) integration with a dashboard card | Tested with a real board on Home Assistant 2026.12. Needs firmware 0.3.0-beta.2 or newer |
 
 ## What it does
