@@ -204,9 +204,14 @@ body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; marg
     <section class="card" data-on="lights">
       <h2>Signal</h2>
       <dl>
-        <div><dt>TV frames</dt><dd id="fps"></dd></div>
-        <div><dt>Longest gap</dt><dd id="gap"></dd></div>
-        <div><dt>Frame size</dt><dd id="size"></dd></div>
+        <div title="How many new pictures arrive every second"><dt>Frames per second</dt><dd id="fps"></dd></div>
+        <div class="on-board-only" title="Average time between two pictures"><dt>Time per frame</dt><dd id="frameTime"></dd></div>
+        <div title="The longest wait for a new picture in the last two seconds. Much longer than the time per frame means stutter"><dt>Longest wait</dt><dd id="gap"></dd></div>
+        <div class="on-board-only" title="From a picture arriving to the LEDs showing it, without smoothing"><dt>Delay on the board</dt><dd id="delay"></dd></div>
+        <div class="on-board-only" title="What the colours use on your network"><dt>Network speed</dt><dd id="network"></dd></div>
+        <div class="on-board-only" title="How well the board receives your Wi-Fi"><dt>Wi-Fi strength</dt><dd id="wifiStrength"></dd></div>
+        <div class="on-board-only" title="How often the LEDs are updated. Extra updates make changes smooth"><dt>LED updates</dt><dd id="ledRate"></dd></div>
+        <div class="on-mac"><dt>Frame size</dt><dd id="size"></dd></div>
         <div><dt>Estimated strip power</dt><dd id="amps"></dd></div>
       </dl>
     </section>
@@ -1483,9 +1488,19 @@ function drawReadouts(now) {
   const live = frames.length > 0;
   setText('status', !serverUp ? (onBoard ? 'Afterglow is not answering' : 'Panel server offline') : onBoard && board.source === 'panel' ? (sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]}` : 'Another open panel controls the lights') : onBoard && board.source === 'light' ? 'Light' : onBoard && board.source === 'off' ? 'Off' : addonName() ? `Following ${addonName()}` : (onBoard ? connected.length : live) ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
   $('status').classList.toggle('live', serverUp && (onBoard ? !['none', 'off'].includes(board.source) : live));
-  setText('fps', onBoard ? (board.source === 'tv' ? `${board.tvFps} fps` : 'None') : live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
+  const signal = serverUp && ['tv', 'addon'].includes(board?.source) ? board.signal : null;
+  setText('fps', onBoard ? signal?.fps.toFixed(1) ?? 'None' : live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
   let gap = 0;
   for (let i = 1; i < frames.length; i++) gap = Math.max(gap, frames[i] - frames[i - 1]);
+  if (onBoard) {
+    gap = signal?.gapMs;
+    const strength = board.wifi.signal;
+    setText('frameTime', signal ? `${Math.round(signal.frameMs)} ms` : '–');
+    setText('delay', signal ? `${Math.round(signal.delayMs)} ms` : '–');
+    setText('network', signal ? `${signal.kbps.toFixed(1)} kbit/s` : '–');
+    setText('wifiStrength', strength === undefined ? '–' : `${strength}%, ${strength >= 60 ? 'good' : strength >= 35 ? 'fair' : 'weak'}`);
+    setText('ledRate', serverUp ? `${board.fps} per second` : '–');
+  }
   setText('gap', gap ? `${Math.round(gap)} ms` : '–');
   setText('size', live ? `${frameBytes} bytes` : '–');
   setText('amps', `${(power.ma / 1000 * STRIPS[settings.strip].volts).toFixed(1)} W, ${(power.ma / 1000).toFixed(2)} of ${settings.limitMa / 1000} A${power.scale < 1 ? `, dimmed to ${Math.round(power.scale * 100)}%` : ''}`);

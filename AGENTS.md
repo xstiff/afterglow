@@ -31,7 +31,7 @@ The Home Assistant integration is in [ha-afterglow](https://github.com/xstiff/ha
    while it is plugged in, and send them to an electrician if they are not sure.
 4. **Setup:** open the board's address. The guided setup asks for the strip type, pin, start and number of LEDs. Set the power limit to
    what the power supply can give, never higher.
-5. **TV app:** see `docs/DEVELOPMENT.md`. It has not been tried on a real TV yet, so say so.
+5. **TV app:** see `docs/DEVELOPMENT.md`. It has only been tried on a Samsung S85F, so say so for other models.
 6. **Home Assistant, if wanted:** follow the README of ha-afterglow.
 
 Check: `curl http://<board>/api/info` shows `mode`, `source` and `version`. In mode `light` the strip must light up.

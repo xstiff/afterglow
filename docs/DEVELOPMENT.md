@@ -57,7 +57,7 @@ edge (one byte each), then R G B for each sample in that order. Top and bottom r
 
 The [Home Assistant integration](https://github.com/xstiff/ha-afterglow) uses these addresses on the board:
 
-- `GET /api/info`: mode, status, light and power
+- `GET /api/info`: mode, status, light, power and, while colours come in, `signal`: `fps`, `frameMs`, `gapMs`, `kbps` and `delayMs`
 - `GET /api/leds`: what every LED shows, 4 bytes each: red, green, blue, white
 - `POST /api/mode`: `{"mode": "light", "light": {"color": [255, 0, 0], "brightness": 50, "effect": "solid", "speed": 50}}`.
   Every part is optional. The `Origin` header must be the address of the board.

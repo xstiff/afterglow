@@ -60,7 +60,25 @@ struct Feed {                            // last colours from one sender
   size_t size;
   int64_t at = -SOURCE_TIMEOUT_US;
   bool fresh(int64_t t) const { return t - at < SOURCE_TIMEOUT_US; }
+  // Counted since the last measure(), and what that found: how well the colours come in.
+  uint32_t frames, bytes;
+  int64_t gap;
+  float fps, kbps, gapMs;
+  void arrived(int64_t t, size_t packets) {  // packets: their size with UDP and IP headers
+    if (fresh(t)) gap = std::max(gap, t - at);
+    at = t;
+    frames++;
+    bytes += packets;
+  }
+  void measure(int64_t us) {
+    fps = frames * 1e6f / us;
+    kbps = bytes * 8e3f / us;
+    gapMs = gap / 1000.0f;
+    frames = bytes = 0;
+    gap = 0;
+  }
 };
+constexpr size_t UDP_HEADERS = 28;
 static Feed picture, addon, nothing;              // picture: a Frame. addon: R G B per LED
 static uint32_t frameFrom;               // the TV's address
 
@@ -70,7 +88,8 @@ static TaskHandle_t updater;
 static std::atomic<const char*> updateState{"waiting"};  // waiting, checking, current, available, installing, restarting, failed
 static std::atomic<int> updateProgress{0};
 
-static std::atomic<int> tvFps{0}, drawnMa{0}, renderFps{0};
+static std::atomic<int> drawnMa{0}, renderFps{0};
+static std::atomic<float> delayMs{0};  // from a frame arriving to the LEDs showing it
 static std::atomic<bool> outputOk{false};
 
 struct Guard {
@@ -257,12 +276,15 @@ static void render(void*) {
   size_t leds = 0, sent = 0;  // sent: longest output so far, so LEDs beyond a shorter one go dark
   int pin = -1, frames = 0;
   int64_t last = esp_timer_get_time(), second = last;
-  double sumMa = 0;
+  double sumMa = 0, sumDelay = 0;
+  int64_t shownAt = 0, measured = last;  // shownAt: when the last frame that was drawn came in
+  int newFrames = 0;
 
   while (true) {
     const int64_t t = esp_timer_get_time();
     bool useDirect, useFrame, changed, useAddon = false, useLight = false;
     size_t size = 0;
+    int64_t arrivedAt = 0;
     {
       Guard g;
       changed = version != configVersion;
@@ -277,6 +299,7 @@ static void render(void*) {
       } else if (useFrame) {
         useAddon = &from == &addon;
         size = from.size;
+        arrivedAt = from.at;
         memcpy(frameCopy, from.data, size);
       }
     }
@@ -324,6 +347,19 @@ static void render(void*) {
       if (rmt_transmit(channel, encoder, wire, bytes, &once) == ESP_OK) rmt_tx_wait_all_done(channel, 100);
     }
 
+    if (arrivedAt && arrivedAt != shownAt) {
+      shownAt = arrivedAt;
+      sumDelay += esp_timer_get_time() - arrivedAt;
+      newFrames++;
+    }
+    if (t - measured >= 2000000) {
+      Guard g;
+      picture.measure(t - measured);
+      addon.measure(t - measured);
+      delayMs = newFrames ? float(sumDelay / newFrames / 1000) : 0;
+      sumDelay = newFrames = 0;
+      measured = t;
+    }
     frames++;
     if (t - second >= 1000000) { renderFps = frames; drawnMa = int(sumMa / frames + .5); frames = 0; sumMa = 0; second = t; }
     // At most 100 frames a second. The pause is also the quiet time that makes the LEDs latch.
@@ -348,38 +384,36 @@ static int listenOn(uint16_t port) {
 
 static void receiveAddon(void*) {
   static uint8_t data[1500], rgb[MAX_LEDS * 3];
+  size_t packets = 0;
   const int s = listenOn(DDP_PORT);
   while (true) {
     const int size = recv(s, data, sizeof data, 0);
     const size_t used = size > 0 ? readDdp(data, size, rgb) : 0;
+    if (size > 0) packets += size + UDP_HEADERS;
     if (!used) continue;
     Guard g;
     memcpy(addon.data, rgb, used);
     addon.size = used;
-    addon.at = esp_timer_get_time();
+    addon.arrived(esp_timer_get_time(), packets);
+    packets = 0;
   }
 }
 
 static void receiveFrames(void*) {
   static uint8_t data[MAX_FRAME + 1];
   const int s = listenOn(TV_PORT);
-  int count = 0;
-  int64_t second = esp_timer_get_time();
   while (true) {
     sockaddr_in from = {};
     socklen_t length = sizeof from;
     const int size = recvfrom(s, data, sizeof data, 0, reinterpret_cast<sockaddr*>(&from), &length);
-    const int64_t t = esp_timer_get_time();
     Frame f;
     if (size > 0 && size_t(size) <= MAX_FRAME && f.parse(data, size)) {
       Guard g;
       memcpy(picture.data, data, size);
       picture.size = size;
-      picture.at = t;
+      picture.arrived(esp_timer_get_time(), size + UDP_HEADERS);
       frameFrom = from.sin_addr.s_addr;
-      count++;
     }
-    if (t - second >= 1000000) { tvFps = count; count = 0; second = t; }
   }
 }
 
@@ -659,7 +693,6 @@ static esp_err_t getInfo(httpd_req_t* r) {
   cJSON_AddBoolToObject(j, "output", outputOk);
   cJSON_AddNumberToObject(j, "fps", renderFps);
   cJSON_AddNumberToObject(j, "ma", drawnMa);
-  cJSON_AddNumberToObject(j, "tvFps", tvFps);
   cJSON_AddNumberToObject(j, "tvPort", TV_PORT);
   cJSON_AddNumberToObject(j, "ddpPort", DDP_PORT);
   {
@@ -667,6 +700,17 @@ static esp_err_t getInfo(httpd_req_t* r) {
     const int64_t t = esp_timer_get_time();
     cJSON_AddStringToObject(j, "source", t - directAt < SOURCE_TIMEOUT_US ? "panel" : config.mode == "light" || config.mode == "off" ? config.mode.c_str() : !feed(t).fresh(t) ? "none" : &feed(t) == &addon ? "addon" : "tv");
     cJSON_AddBoolToObject(j, "addonSending", addon.fresh(t));
+    cJSON_AddNumberToObject(j, "tvFps", picture.fresh(t) ? int(picture.fps + .5f) : 0);
+    const Feed& from = feed(t);
+    if (from.fresh(t) && from.fps > 0) {  // how the colours come in, over the last two seconds
+      const auto tenth = [](double v) { return round(v * 10) / 10; };
+      cJSON* s = cJSON_AddObjectToObject(j, "signal");
+      cJSON_AddNumberToObject(s, "fps", tenth(from.fps));
+      cJSON_AddNumberToObject(s, "frameMs", tenth(1000 / from.fps));
+      cJSON_AddNumberToObject(s, "gapMs", tenth(from.gapMs));
+      cJSON_AddNumberToObject(s, "kbps", tenth(from.kbps));
+      cJSON_AddNumberToObject(s, "delayMs", tenth(delayMs));
+    }
     cJSON_AddNumberToObject(j, "watts", round(drawnMa * config.strip.volts / 100.0) / 10);  // average of the last second
     cJSON_AddNumberToObject(j, "wh", round(usedWh * 1000) / 1000);  // since the start
     cJSON_AddStringToObject(j, "mode", config.mode.c_str());
