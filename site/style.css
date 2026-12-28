@@ -43,6 +43,8 @@ footer { margin-top: 56px; font-size: 14px; color: var(--subtle); }
 h3 { font-size: 18px; font-weight: 500; margin: 32px 0 8px; }
 figure { margin: 24px auto; max-width: 520px; background: var(--s1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 figure svg { display: block; width: 100%; height: auto; font-family: inherit; }
+figure.wide { max-width: none; padding: 0; overflow: hidden; }
+figure img { display: block; width: 100%; height: auto; }
 figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); }
 .checks { list-style: "\2610  "; }
 table { width: 100%; border-collapse: collapse; font-size: 15px; color: var(--muted); }

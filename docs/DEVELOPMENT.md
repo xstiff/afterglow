@@ -90,6 +90,9 @@ have LEDs and reads only those.
 - `tv/app/TestPicture.cs` decides what the test pictures show and whether the colours fit, `TestScreen.cs` draws them.
 - `tv/app` is the settings screen. Building it packages both. They share a package because Tizen 9 does not let one package
   start another's service.
+- `site/tv.html` explains the install to beginners. `site/pictures` draws its moving pictures. When a screen of the TV app changes,
+  change it there too and run `node shoot.mjs` and `python3 make.py`.
+- `site/publish.sh` builds the TV app too, so it needs the .NET SDK, in `PATH` or `DOTNET_ROOT`.
 - `tv/test` checks everything that does not need a TV. Add your ESP32's address to also send it a moving pattern.
 - The version is in `tv/Directory.Build.props` and `tv/app/tizen-manifest.xml`.
 

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Afterglow on a Samsung TV</title>
+<meta name="description" content="Put the Afterglow app on your Samsung TV, step by step with moving pictures. No experience needed.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="guide">
+  <p><a href="./">Afterglow</a></p>
+  <h1>Install the TV app</h1>
+  <p class="lead">Afterglow is not in Samsung's app store, so your computer sends it to the TV. Follow the pictures. You only do this once.</p>
+  <p class="notice">Tried on a Samsung S85F from 2025. Other Samsung TVs may look a little different or may not work yet.</p>
+
+  <section><h2>What you need</h2>
+    <ul class="checks">
+      <li>A Windows or Mac computer on the <b>same home network</b> as the TV, not a guest network</li>
+      <li>The TV's remote</li>
+      <li>A Samsung account. You can <a href="https://account.samsung.com">make one for free</a></li>
+      <li>The Afterglow board, already <a href="guide.html">connected</a> and on your Wi-Fi</li>
+    </ul></section>
+
+  <section><h2><span>1</span>Get two files on your computer</h2>
+    <ol>
+      <li><a href="afterglow-tv.tpk" download><b>Download the Afterglow TV app</b></a>. It is called <code>afterglow-tv.tpk</code>. Do not open it, just keep it in Downloads.</li>
+      <li><a href="https://github.com/Apps2Samsung/Apps2Samsung/releases/latest"><b>Download Apps2Samsung</b></a>, a free program by other people that puts apps on Samsung TVs. On that page, under <b>Assets</b>, click the file whose name ends in:</li>
+    </ol>
+    <table class="plain"><thead><tr><th scope="col">Computer</th><th scope="col">File</th></tr></thead><tbody>
+      <tr><td>Windows</td><td><code>win-x64.msi</code></td></tr>
+      <tr><td>Mac with an M chip</td><td><code>macos-arm64.dmg</code></td></tr>
+      <tr><td>Mac with an Intel chip</td><td><code>macos-x64.dmg</code></td></tr></tbody></table>
+    <p>Not sure which Mac? Click the Apple in the top left corner, then <b>About This Mac</b>.</p>
+    <h3>Open Apps2Samsung</h3>
+    <ul>
+      <li><b>Mac:</b> open the file and drag Apps2Samsung to Applications. The first time, macOS says it cannot check the program. Click <b>Done</b>, open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>. If macOS asks about devices on your local network, click <b>Allow</b>.</li>
+      <li><b>Windows:</b> open the file and follow the steps. If a blue window appears, click <b>More info</b>, then <b>Run anyway</b>. If Windows asks about the network, allow it for private networks.</li>
+    </ul></section>
+
+  <section><h2><span>2</span>Find your computer's address</h2>
+    <p>The TV only listens to one computer, so it needs that computer's address: four numbers with dots, such as <code>192.168.1.23</code>. <b>Write yours down.</b></p>
+    <h3>On a Mac</h3>
+    <figure class="wide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/mac-ip.png"><img src="img/mac-ip.gif" width="960" height="600" loading="lazy" alt="On a Mac: click the Apple in the top left corner, System Settings, Wi-Fi, Details next to your network, then TCP/IP. The address is next to IP address."></picture></figure>
+    <p>With a network cable instead of Wi-Fi, choose <b>Network</b>, then <b>Ethernet</b>.</p>
+    <h3>On Windows</h3>
+    <figure class="wide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/windows-ip.png"><img src="img/windows-ip.gif" width="960" height="600" loading="lazy" alt="On Windows: click Start, type cmd and press Enter, type ipconfig and press Enter. The address is next to IPv4 Address."></picture></figure>
+    <p>If you see more than one <b>IPv4 Address</b>, use the one under Wi-Fi, or under Ethernet when you use a cable. On Linux, type <code>hostname -I</code> in a terminal.</p></section>
+
+  <section><h2><span>3</span>Open the hidden menu on the TV</h2>
+    <p>The yellow ring shows which button to press on the remote.</p>
+    <figure class="wide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/tv-code.png"><img src="img/tv-code.gif" width="960" height="600" loading="lazy" alt="The TV and its remote: press Home, open Apps, go down to App Settings, press the 123 button, open the number pad, enter 1 2 3 4 5 and choose the tick."></picture></figure>
+    <ol>
+      <li>Press <b>Home</b>, go to <b>Apps</b> and press OK.</li>
+      <li>Go down to the very bottom, choose <b>App Settings</b> and press OK.</li>
+      <li>Press the <b>123</b> button on the remote.</li>
+      <li>On the TV, go down to <b>123</b> and press OK. A number pad opens.</li>
+      <li>Enter <b>1 2 3 4 5</b>, then choose the tick.</li>
+    </ol>
+    <p>No <b>App Settings</b> at the bottom? On older TVs, press <b>123</b> right away in <b>Apps</b>.</p></section>
+
+  <section><h2><span>4</span>Turn on Developer mode</h2>
+    <figure class="wide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/tv-developer.png"><img src="img/tv-developer.gif" width="960" height="600" loading="lazy" alt="The TV: switch Developer mode to On, enter your computer address in Host PC IP, choose OK, then hold Power until the Samsung logo appears."></picture></figure>
+    <ol>
+      <li>Switch <b>Developer mode</b> to <b>On</b>.</li>
+      <li>In <b>Host PC IP</b>, enter the address from step 2.</li>
+      <li>Choose <b>OK</b>.</li>
+      <li>Hold the <b>Power</b> button until the TV turns off and the Samsung logo appears. A short press is not enough.</li>
+    </ol>
+    <p class="notice"><b>Enter your computer's address here, not the one of the Afterglow board.</b> They look alike and are easy to mix up.</p></section>
+
+  <section><h2><span>5</span>Send Afterglow to the TV</h2>
+    <p>Open <b>Apps2Samsung</b> on the computer. After a moment it shows your TV with <b>Ready for use</b>.</p>
+    <figure class="wide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/install.png"><img src="img/install.gif" width="960" height="600" loading="lazy" alt="In Apps2Samsung: click Install a file, choose afterglow-tv.tpk, sign in to Samsung the first time and wait. Afterglow then opens on the TV."></picture></figure>
+    <ol>
+      <li>Click <b>Install a file…</b></li>
+      <li>Choose <b>afterglow-tv.tpk</b> in Downloads and click <b>Open</b>.</li>
+      <li>The first time, your browser opens so you can sign in to Samsung. The TV only accepts apps that are signed with an account.</li>
+      <li>Wait until it is done. Leave the TV on.</li>
+    </ol></section>
+
+  <section><h2><span>6</span>Connect the TV to your lights</h2>
+    <p>Afterglow is now open on the TV. If not, you find it under <b>Apps</b>. It needs the address of the <b>Afterglow board</b>, which its panel shows under <b>Wi-Fi</b>.</p>
+    <figure class="wide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/tv-address.png"><img src="img/tv-address.gif" width="960" height="600" loading="lazy" alt="The Afterglow app on the TV: press Up until the last number of the address is right, press OK, and wait until all five lines of the health check are green."></picture></figure>
+    <ol>
+      <li>Press <b>Up</b> or <b>Down</b> until the last number is right. <b>Left</b> goes to the other numbers.</li>
+      <li>Press <b>OK</b> to save.</li>
+      <li>Wait until all five lines under <b>Health check</b> are green.</li>
+    </ol>
+    <p>Then open <b>Test pictures</b> and see whether the lights follow. You can close the app: it keeps working in the background.</p></section>
+
+  <section id="help"><h2>If something is wrong</h2>
+    <ul>
+      <li><b>Apps2Samsung does not find the TV:</b> check that the TV is on and that both are on the same network. Turn off any VPN, then choose <b>Rescan for TVs</b> in the <b>⋯</b> menu.</li>
+      <li><b>It says Developer Mode is off or the address is wrong:</b> click <b>Fix Developer Mode</b>. It shows the exact address to enter on the TV.</li>
+      <li><b>It still does not connect:</b> unplug the TV for a minute. Standby is not a restart.</li>
+      <li><b>It worked before, but not today:</b> your computer may have a new address. Do steps 2 and 4 again.</li>
+      <li><b>Windows blocks the program and there is no Run anyway:</b> Smart App Control is on. Use another computer or an Android phone, as turning it off can be permanent.</li>
+      <li><b>A line in the health check is red:</b> see <a href="guide.html#help">help for the TV app</a>.</li>
+    </ul></section>
+
+  <footer>The pictures are drawings, so your screen may look slightly different. Not made or supported by Samsung or Apps2Samsung.<br><a href="./">Back to the install page</a>. Free for <a href="https://github.com/xstiff/afterglow#licence">non-commercial use</a>.</footer>
+</main>
+</body>
+</html>

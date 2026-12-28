@@ -27,13 +27,18 @@ for channel in $channels; do
   fi
 done
 
+# The TV app, for tv.html. Apps2Samsung signs it again for each person's TV.
+rm -f tv/app/bin/Release/tizen90/*.tpk
+"${DOTNET_ROOT:+$DOTNET_ROOT/}dotnet" build tv/app/AfterglowTv.csproj -c Release >/dev/null
+cp tv/app/bin/Release/tizen90/*.tpk "$out/afterglow-tv.tpk"
+
 if [ -n "$channels" ]; then
 command -v idf.py >/dev/null || . "${IDF_PATH:-$HOME/esp/esp-idf}/export.sh" >/dev/null
 idf.py -C firmware reconfigure build >/dev/null  # reconfigure picks up a changed version.txt
 idf.py -C firmware merge-bin -o "$out/full.bin" >/dev/null
 fi
 
-cp site/*.html site/style.css panel/icon.svg LICENSE.md THIRD-PARTY.txt "$out"
+cp -R site/*.html site/style.css site/img panel/icon.svg LICENSE.md THIRD-PARTY.txt "$out"
 touch "$out/.nojekyll"
 for channel in $channels; do
   dir=$out/$channel
@@ -80,5 +85,5 @@ if [ -n "$channels" ]; then
   dir=$out/${channels%% *}
   prerelease=; [ "$channels" = beta ] && prerelease=--prerelease
   gh release create "v$version" --target "$(git rev-parse HEAD)" --title "Afterglow $version" $prerelease --generate-notes \
-    "$dir"/*.bin "$dir/SHA256SUMS" LICENSE.md THIRD-PARTY.txt
+    "$dir"/*.bin "$dir/SHA256SUMS" "$out/afterglow-tv.tpk" LICENSE.md THIRD-PARTY.txt
 fi
