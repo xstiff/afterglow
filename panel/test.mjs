@@ -5,7 +5,78 @@ import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mapColors, smooth, toScreen, ledPositions, sideOrder, stretches, layoutFromStretches, limitPower, HARDWARE, DEFAULTS, LAYOUT } from './leds.mjs';
+import { ADDONS, isAddress } from './addons.mjs';
+import { mapColors, smooth, toScreen, ledPositions, sideOrder, chooseCorner, chooseDirection, limitPower, HARDWARE, DEFAULTS, LAYOUT } from './leds.mjs';
+
+// Add-ons: every entry has the parts docs/ADDONS.md asks for
+const text = v => typeof v === 'string' && v.trim() === v && v.length > 0;
+assert.equal(new Set(ADDONS.map(a => a.id)).size, ADDONS.length, 'two add-ons share an id');
+for (const a of ADDONS) {
+  const known = ['id', 'name', 'about', 'site', 'fields', 'open', 'connect', 'controls', 'waiting'];
+  for (const key of Object.keys(a)) assert.ok(known.includes(key), `${a.id}: unknown part "${key}"`);
+  assert.match(a.id, /^[a-z][a-z0-9-]{0,30}$/, `${a.id}: id`);
+  for (const key of ['name', 'about', 'waiting']) assert.ok(text(a[key]), `${a.id}: ${key} is missing`);
+  if (a.site !== undefined) assert.match(a.site, /^https:\/\//, `${a.id}: site`);
+  assert.ok(Array.isArray(a.fields), `${a.id}: fields must be a list`);
+  for (const f of a.fields) {
+    assert.match(f.key, /^[a-z][a-zA-Z0-9]*$/, `${a.id}: field key`);
+    assert.ok(text(f.label), `${a.id}: field label`);
+    if (f.check) assert.equal(typeof f.check(''), 'string', `${a.id}: check must return a text`);
+  }
+  for (const key of ['open', 'connect', 'controls']) if (a[key] !== undefined) assert.equal(typeof a[key], 'function', `${a.id}: ${key}`);
+}
+for (const good of ['192.168.1.60', '192.168.1.60:9000', 'ledfx.local', 'server']) assert.ok(isAddress(good), good);
+for (const bad of ['', 'http://a', 'a/b', 'a b', 'a@b', '-a', 'a:']) assert.ok(!isAddress(bad), bad);
+
+// LedFx: adds the strip once, starts an effect once, and corrects the LED count
+{
+  const calls = [], devices = {}, virtuals = {};
+  const fake = http.createServer(async (q, r) => {
+    let body = ''; for await (const part of q) body += part;
+    const data = body && JSON.parse(body);
+    if (q.method !== 'GET') calls.push(`${q.method} ${q.url}`);
+    let answer = { status: 'success' };
+    if (q.url === '/api/devices' && q.method === 'POST') {
+      devices.afterglow = { id: 'afterglow', type: data.type, config: data.config };
+      virtuals.afterglow = { id: 'afterglow', is_device: 'afterglow', active: false, effect: {}, last_effect: null, config: { frequency_min: 20, frequency_max: 15000 } };
+      answer.device = devices.afterglow;
+    } else if (q.url === '/api/schema') answer.effects = { energy: { id: 'energy', name: 'Energy', category: 'Classic', advanced_keys: ['diag'], schema: { properties: {
+      diag: { type: 'boolean', default: false }, blur: { type: 'number', minimum: 0, maximum: 10, title: 'Blur', default: 4 }, sensitivity: { type: 'number', minimum: .3, maximum: .99, title: 'Sensitivity', default: .6 },
+      color_lows: { type: 'color', gradient: false, title: 'Color Lows', default: 'red' }, mirror: { type: 'boolean', title: 'Mirror', default: true }, mixing_mode: { type: 'string', enum: ['additive', 'overlap'], title: 'Mixing', default: 'additive' } } } },
+      plasma2d: { id: 'plasma2d', name: 'Plasma', category: 'Matrix', schema: {} } };
+    else if (q.url === '/api/colors') Object.assign(answer, { colors: { builtin: { red: '#ff0000' } }, gradients: { builtin: {}, user: {} } });
+    else if (q.url === '/api/virtuals' && q.method === 'POST') virtuals.afterglow.config = data.config;
+    else if (q.url === '/api/devices/afterglow') Object.assign(devices.afterglow.config, data.config);
+    else if (q.url.endsWith('/effects')) Object.assign(virtuals.afterglow, { active: true, effect: { type: data.type, config: { ...virtuals.afterglow.effect.config, ...data.config } } });
+    else if (q.method === 'PUT') virtuals.afterglow.active = data.active;
+    else answer = { status: 'success', devices, virtuals };
+    r.end(JSON.stringify(answer));
+  });
+  await new Promise(done => fake.listen(0, '127.0.0.1', done));
+  const ledfx = ADDONS.find(a => a.id === 'ledfx'), s = { address: `127.0.0.1:${fake.address().port}` };
+  const connect = leds => ledfx.connect(s, { address: '192.168.1.50', port: 4048, leds });
+  await connect(106);
+  assert.deepEqual(calls.splice(0), ['POST /api/devices', 'POST /api/virtuals/afterglow/effects']);
+  await connect(106);
+  assert.deepEqual(calls.splice(0), [], 'nothing to change the second time');
+  virtuals.afterglow.active = false;
+  await connect(90);
+  assert.deepEqual(calls.splice(0), ['PUT /api/devices/afterglow', 'PUT /api/virtuals/afterglow']);
+  assert.deepEqual(devices.afterglow.config, { name: 'Afterglow', ip_address: '192.168.1.50', port: 4048, pixel_count: 90 });
+  const controls = async () => Object.fromEntries((await ledfx.controls(s, { address: '192.168.1.50', port: 4048, leds: 90 })).map(c => [c.id, c]));
+  let c = await controls();
+  assert.deepEqual(Object.keys(c), ['effect', 'range', 'blur', 'sensitivity', 'color_lows', 'mirror', 'mixing_mode']);
+  assert.deepEqual(c.effect.options, [['energy', 'Energy', 'Classic']], 'effects for LED panels are left out');
+  assert.equal(c.color_lows.value, '#ff0000');
+  assert.deepEqual([c.sensitivity.more, c.blur.more], [false, true]);
+  for (const x of Object.values(c)) { assert.ok(['choice', 'range', 'switch', 'color'].includes(x.type), x.id); assert.equal(typeof x.set, 'function', x.id); }
+  await c.range.set('130'); await c.sensitivity.set(.9);
+  c = await controls();
+  assert.deepEqual([c.range.value, c.sensitivity.value], [130, .9]);
+  assert.deepEqual(virtuals.afterglow.config, { frequency_min: 20, frequency_max: 130 });
+  await new Promise(done => { fake.close(done); fake.closeAllConnections(); });
+  await assert.rejects(connect(90), /does not answer/);
+}
 
 // Colour pipeline
 const plain = { ...DEFAULTS, brightness: 100, saturation: 100, gamma: 1, rgbw: false };
@@ -44,12 +115,16 @@ for (const clockwise of [false, true]) {
 }
 assert.ok(ledPositions({ ...LAYOUT, gaps: { ...LAYOUT.gaps, bottom: [900, 900] } }).every(led => led.x >= 0 && led.x <= 1));
 
-// Guided setup: each counted stretch must land on its own side, for every start and direction
-for (const start of [...Object.keys(corners), 'top', 'right', 'bottom', 'left']) for (const clockwise of [true, false]) {
-  const sides = stretches(start, clockwise), counts = [7, 5, 9, 4, 3].slice(0, sides.length);
-  const p = ledPositions(layoutFromStretches(start, clockwise, counts));
-  assert.deepEqual(p.map(led => led.side), sides.flatMap((side, i) => Array(counts[i]).fill(side)), `${start} ${clockwise}`);
+// Choosing the start: only corners, and always one the strip really starts at
+const all = { top: 9, right: 5, bottom: 9, left: 5 }, bottomOnly = { top: 0, right: 0, bottom: 9, left: 0 };
+for (const corner of Object.keys(corners)) for (const clockwise of [true, false]) {
+  assert.deepEqual(chooseCorner(all, corner, clockwise), { corner, clockwise, offset: 0 });
+  assert.deepEqual(chooseDirection(all, corner, clockwise), { corner, clockwise, offset: 0 });
 }
+assert.deepEqual(chooseCorner(bottomOnly, 'bottom-right', false), { corner: 'bottom-right', clockwise: true, offset: 0 });
+assert.deepEqual(chooseCorner(bottomOnly, 'bottom-left', true), { corner: 'bottom-left', clockwise: false, offset: 0 });
+assert.deepEqual(chooseDirection(bottomOnly, 'bottom-left', true), { corner: 'bottom-right', clockwise: true, offset: 0 });
+assert.equal(ledPositions({ ...LAYOUT, ...bottomOnly, ...chooseCorner(bottomOnly, 'bottom-right', false) })[0].x > .9, true);
 
 // Power limit: 100 white-channel LEDs at 20 mA plus 1 mA idle each want 2100 mA
 const bright = Array.from({ length: 100 }, () => [0, 0, 0, 255]);

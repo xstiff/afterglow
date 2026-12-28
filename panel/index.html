@@ -19,16 +19,26 @@ h2 { font-size: 14px; font-weight: 500; margin: 0 0 12px; }
 #status { font-size: 12px; color: var(--muted); background: var(--s2); border-radius: 99px; padding: 2px 10px; }
 #status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--subtle); }
 #status.live::before { background: var(--ok); }
-#sources { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
-button, #sources label { font: 500 14px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
-button:hover, #sources label:hover { border-color: var(--line2); }
+#tabs, #subtabs { display: flex; gap: 4px; }
+#subtabs { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
+#subtabs a { margin-bottom: -1px; }
+nav a { color: var(--subtle); text-decoration: none; font-weight: 500; padding: 6px 10px; border-bottom: 2px solid transparent; }
+nav a:hover, nav [aria-current] { color: var(--ink); }
+nav [aria-current] { border-color: var(--primary); }
+.sources { display: flex; flex-wrap: wrap; gap: 4px; }
+#sources { margin-left: auto; }
+.sources label:has([value^="addon:"]) { position: relative; margin-bottom: 14px; }
+.sources label:has([value^="addon:"])::after { content: "addon"; position: absolute; top: calc(100% + 4px); left: 0; right: 0; text-align: center; font-size: 10px; line-height: 1; color: #4ea7fc; }
+#sources { align-items: flex-start; }
+button, .sources label { font: 500 14px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button:hover, .sources label:hover { border-color: var(--line2); }
 button:disabled { opacity: .4; cursor: default; }
 button.primary { background: var(--primary); border-color: var(--primary); }
 button.primary:hover { background: var(--hover); }
-#sources input { position: absolute; opacity: 0; }
-#sources label { color: var(--subtle); border-radius: 99px; padding: 6px 14px; }
-#sources label:has(:checked) { color: var(--ink); background: var(--s2); border-color: var(--line2); }
-:focus-visible, #sources label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sources input { position: absolute; opacity: 0; }
+.sources label { color: var(--subtle); border-radius: 99px; padding: 6px 14px; }
+.sources label:has(:checked) { color: var(--ink); background: var(--s2); border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok), 0 0 14px rgb(39 166 68 / .55); }
+:focus-visible, .sources label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px 24px 32px; align-items: start; }
 .col { display: grid; gap: 16px; min-width: 0; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
@@ -107,8 +117,31 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
 .side input, select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 100%; }
 .side input { text-align: center; appearance: textfield; font-variant-numeric: tabular-nums; }
 .side input::-webkit-inner-spin-button { appearance: none; }
+.addon + .addon { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.addon .hint { margin: 4px 0 12px; }
+.addon .bad { color: #ff7b72; }
 .field { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
-@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
+/* Each card says on which pages it is, in data-on. Before Wi-Fi works there are no pages. */
+body:not(.need-wifi)[data-page=lights] [data-on]:not([data-on~=lights]), body:not(.need-wifi)[data-page=strip] [data-on]:not([data-on~=strip]),
+body:not(.need-wifi)[data-page=board] [data-on]:not([data-on~=board]), body:not(.need-wifi)[data-page=addons] [data-on]:not([data-on~=addons]),
+body:not(.need-wifi)[data-page=misc] [data-on]:not([data-on~=misc]), [data-page=lights] #subtabs, :is([data-page=board], [data-page=addons]) #view { display: none; }
+.touring:not(.need-wifi) main #wifiCard { display: block; }
+.touring #subtabs { display: none; }
+.solo[data-page=lights]:not(.need-wifi) main { grid-template-columns: minmax(0, 1fr); }
+body:not(.need-wifi):is([data-page=board], [data-page=addons]) main { grid-template-columns: minmax(0, 720px); }
+body:not(.need-wifi)[data-page=misc] main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* Strip: the preview stays in view, the settings fill as many columns as fit, without gaps between cards. */
+body:not(.need-wifi)[data-page=strip] main { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+[data-page=strip] #view { position: sticky; top: 16px; }
+[data-page=strip]:not(.touring) #stage { height: 340px; }
+body:not(.need-wifi)[data-page=strip] #cards { display: block; columns: 2 300px; column-gap: 16px; }
+body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; margin-bottom: 16px; }
+.need-wifi nav { display: none; }
+.sources label[hidden], #addonCard[hidden] { display: none; }
+.addonColor { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+.addonColor input { width: 48px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+#addonControls summary { cursor: pointer; font-size: 13px; color: var(--muted); margin: 4px 0 10px; }
+@media (max-width: 860px) { body main { grid-template-columns: minmax(0, 1fr) !important; } body[data-page=strip] #view { position: static; } body:not([data-page=lights], .touring) #stage { height: 220px !important; } main { grid-template-columns: minmax(0, 1fr); padding: 16px; } header { padding: 12px 16px; } #sources { margin-left: 0; } }
 </style>
 </head>
 <body>
@@ -116,10 +149,12 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
   <h1><img src="/icon.svg" alt="" width="32" height="32">Afterglow</h1>
   <span id="status" role="status">Connecting</span>
   <span id="saveError" role="alert" style="color: #ff7b72" hidden>Settings were not saved</span>
-  <div id="sources" role="radiogroup" aria-label="Colour source"></div>
+  <nav id="tabs" aria-label="Pages"><a href="#lights">Lights</a><a href="#configuration">Configuration</a></nav>
+  <div id="sources" class="sources" role="radiogroup" aria-label="What lights the strip"></div>
 </header>
 <main>
-  <div class="col">
+  <nav id="subtabs" aria-label="Configuration"><a href="#configuration">Strip</a><a href="#board" class="on-board-only">Board</a><a href="#addons" class="on-board-only">Add-ons</a><a href="#misc" class="on-board-only">Misc</a></nav>
+  <div class="col" id="view">
     <section class="card stage">
       <canvas id="stage" role="img" aria-label="TV with simulated light from the LED strip around its edges"></canvas>
       <div id="spots" role="group" aria-label="Where the strip starts" hidden></div>
@@ -134,7 +169,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
       <div id="tourBody"></div>
       <div class="actions"><button id="tourBack">Back</button><button id="tourNext" class="primary"></button><button id="tourSkip" class="danger" hidden>Continue without WLED (not recommended)</button><button id="tourClose" style="margin-left: auto">Close setup</button></div>
     </section>
-    <section class="card">
+    <section class="card" data-on="lights misc" id="stripCard">
       <h2>LED strip</h2>
       <canvas id="strips" role="img" aria-label="Screen colours compared with colours sent to each LED"></canvas>
       <div class="row" style="margin: 12px 0 0"><label for="led">Selected LED</label><output id="ledOut"></output><input id="led" type="range" min="1"></div>
@@ -143,7 +178,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
         <div><dt>To LED (RGBW)</dt><dd id="outValue"></dd></div>
       </dl>
     </section>
-    <section class="card">
+    <section class="card" data-on="lights">
       <h2>Signal</h2>
       <dl>
         <div><dt>TV frames</dt><dd id="fps"></dd></div>
@@ -152,7 +187,7 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
         <div><dt>Estimated strip current</dt><dd id="amps"></dd></div>
       </dl>
     </section>
-    <section class="card" id="logCard" hidden>
+    <section class="card" data-on="lights" id="logCard" hidden>
       <h2>Raw data</h2>
       <div class="actions">
         <button id="logPause" aria-pressed="false">Pause</button><button id="logClear">Clear</button>
@@ -162,8 +197,8 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
       <p class="hint">Newest first, last 200 messages. Open one to see the full message and its pixel colours.</p>
     </section>
   </div>
-  <div class="col">
-    <section class="card on-board-only" id="wifiCard">
+  <div class="col" id="cards">
+    <section class="card on-board-only" data-on="board" id="wifiCard">
       <h2>Wi-Fi</h2>
       <p class="hint" id="wifiLog" role="status" style="margin: 0 0 12px"></p>
       <details id="wifiSetup">
@@ -176,22 +211,40 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
         </form>
       </details>
     </section>
-    <section class="card on-board-only" id="updateCard">
+    <section class="card on-board-only" data-on="board" id="updateCard">
       <h2>Updates</h2>
       <p class="hint" id="updateLog" role="status" style="margin: 0 0 12px"></p>
       <label class="field">Channel<select id="channel"><option value="stable">Stable</option><option value="beta">Beta, newest features first</option></select></label>
       <label class="check" style="margin-bottom: 12px"><input id="autoUpdate" type="checkbox">Install updates automatically while the lights are off</label>
       <div class="actions"><button id="checkUpdate">Check now</button><button class="primary" id="installUpdate" hidden>Install</button></div>
     </section>
-    <section class="card" id="sendCard">
-      <label class="check" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
+    <section class="card on-board-only" data-on="addons">
+      <h2>Add-ons</h2>
+      <p class="hint" style="margin: 0 0 16px">Other programs that can light the strip instead of the TV picture. Once added, choose them at the top, next to TV.</p>
+      <div id="addons"></div>
+    </section>
+    <section class="card on-board-only" data-on="misc">
+      <h2>Test patterns</h2>
+      <p class="hint" style="margin: 0 0 12px">These light the strip from this page, so keep it open and visible. To go back, choose TV or an add-on at the top.</p>
+      <div id="patterns" class="sources" role="radiogroup" aria-label="Test patterns"></div>
+      <p class="hint">LED finder lights one LED, the one selected under LED strip. Side check shows each side in its own colour, with the last LED in green.</p>
+    </section>
+    <section class="card on-board-only" data-on="lights" id="addonCard" hidden>
+      <h2 id="addonTitle"></h2>
+      <p class="hint" id="addonStatus" role="status" style="margin: 0 0 12px"></p>
+      <div id="addonControls"></div>
+      <a id="addonLink" target="_blank" rel="noreferrer" style="color: var(--hover)"></a>
+    </section>
+    <section class="card" data-on="strip" id="sendCard">
+      <h2 class="on-board-only">Strip status</h2>
+      <label class="check on-mac" style="color: var(--ink); font-size: 14px; font-weight: 500"><input id="send" type="checkbox" role="switch">Send to strip</label>
       <div id="wledFields">
       <label class="field on-mac">WLED address<input id="wledIp" type="text" inputmode="decimal" autocomplete="off" style="margin: 0"></label>
       <div class="actions on-mac" style="margin-bottom: 12px"><button id="checkWled">Check connection</button></div>
       <p class="hint" id="wledLog" role="status" style="margin: 0"></p>
       </div>
     </section>
-    <section class="card" id="stripHome">
+    <section class="card" data-on="strip" id="stripHome">
       <h2>LED strip type and power</h2>
       <div id="stripFields">
         <div class="actions on-mac" style="margin-bottom: 12px"><button id="copyWled">Copy from WLED</button></div>
@@ -203,32 +256,34 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
         <p class="hint" style="margin: 0">Set the limit a little below what your power supply gives, for example 3.2 for a 4 A supply. <span class="on-mac">The limit works now. The pin and colour order are for Afterglow's own firmware; WLED keeps using its own.</span></p>
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-on="strip">
       <h2>LEDs on each side</h2>
       <button id="startTour" class="primary" style="width: 100%; margin-bottom: 12px">Start guided setup</button>
       <p class="hint" style="margin: 0 0 12px">Change a number and that side lights up. The last LED on each side is green: it should sit right at the corner.</p>
       <div id="sides"></div>
       <div class="row"><span>Total</span><output id="total"></output></div>
+    </section>
+    <section class="card" data-on="strip">
       <div id="gapHome"><div id="gapFields">
-        <h2 style="font-size: 14px; margin: 16px 0 4px">Gaps without LEDs</h2>
+        <h2 style="font-size: 14px; margin: 0 0 4px">Gaps without LEDs</h2>
         <p class="hint" style="margin: 0 0 12px">Distance from each edge of the screen to where the LEDs begin and end.</p>
         <div id="gapRows"></div>
         <label class="field" style="grid-template-columns: 1fr 72px; align-items: center">Screen size in inches<input id="inches" type="number" min="20" max="120"></label>
       </div></div>
-      <h2 style="margin-top: 16px">Start and direction</h2>
-      <button id="pickFirst" aria-pressed="false" style="width: 100%; margin-bottom: 12px">Pick on the TV picture</button>
+    </section>
+    <section class="card" data-on="strip">
+      <h2>Start and direction</h2>
       <label class="field">Starts at corner (seen from the front)<select id="corner">
         <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
         <option value="top-left">Top left</option><option value="top-right">Top right</option></select></label>
       <label class="field">Strip runs<select id="clockwise"><option value="false">Counterclockwise</option><option value="true">Clockwise</option></select></label>
-      <div class="row"><label for="offset">LEDs past that corner</label><output id="offsetOut"></output><input id="offset" type="range" min="0"></div>
     </section>
-    <section class="card">
+    <section class="card" data-on="strip">
       <h2>Adjust</h2>
       <div id="controls"></div>
       <div class="actions"><button id="freeze" aria-pressed="false">Freeze</button><button id="reset">Reset</button><button id="copy">Copy settings</button></div>
     </section>
-    <section class="card on-mac">
+    <section class="card on-mac" data-on="strip">
       <h2>TV service</h2>
       <label for="tvIp">TV address</label>
       <input id="tvIp" type="text" inputmode="decimal" autocomplete="off">
@@ -238,7 +293,8 @@ button.danger:hover { background: #d92d20; border-color: #d92d20; }
   </div>
 </main>
 <script type="module">
-import { DEFAULTS, LAYOUT, HARDWARE, STRIPS, ORDERS, limitPower, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, sideLength, covered, stretches, layoutFromStretches, cornerBefore } from '/leds.mjs';
+import { DEFAULTS, LAYOUT, HARDWARE, STRIPS, ORDERS, limitPower, MAX_PER_SIDE, mapColors, smooth, toScreen, ledPositions, sideOrder, sideLength, covered, chooseCorner, chooseDirection } from '/leds.mjs';
+import { ADDONS } from '/addons.mjs';
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; } };
@@ -249,18 +305,19 @@ const onBoard = board !== null;
 document.body.classList.toggle('on-board', onBoard);
 const stored = onBoard ? await getJson('/api/settings') ?? {} : {};
 let settings = onBoard ? { ...DEFAULTS, ...LAYOUT, ...HARDWARE, ...stored } : load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
-const view = load('view', { source: 'scene', tvIp: '', wledIp: '', led: 41 });
-const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const view = load('view', { source: onBoard ? 'tv' : 'scene', tvIp: '', wledIp: '', led: 41 });
 const spaced = name => name.replace('-', ' ');
 let tour = null; // guided setup in progress; its layout is only stored when it is finished
-let saveTimer;
+let saveTimer, savedAt = -1e9, settingsSeen = board?.settings;
 async function saveOnBoard() {
   // During setup the board needs the pin and strip type at once, but keeps the old layout until the end.
   const { strip, pin, order, limitMa } = settings;
   const body = JSON.stringify(tour ? { ...tour.before, strip, pin, order, limitMa } : settings);
   let ok = false;
   try { ok = (await fetch('/api/settings', { method: 'POST', body })).ok; } catch { /* shown below */ }
+  saveTimer = null; savedAt = performance.now();
   $('saveError').hidden = ok;
+  if (ok && !tour) tellAddon();
 }
 const save = () => {
   if (onBoard) { clearTimeout(saveTimer); saveTimer = setTimeout(saveOnBoard, 400); } // spares the flash while a slider moves
@@ -280,6 +337,7 @@ const SIDE_COLORS = { bottom: [255, 60, 40], right: [230, 30, 200], top: [60, 11
 // Marker lights use green, because not every strip has a white LED.
 const marker = level => [0, 255 * level, 0, 0];
 let activeSide = null; // side being edited, others are dimmed
+let addonLeds = null; // last colours from an add-on: R G B per LED
 let edges = null; // last colours from the TV when running on the board: { count, start, data }
 // The colour of the nearest screen edge, blended like the firmware does
 function edgeColor(x, y) {
@@ -288,6 +346,7 @@ function edgeColor(x, y) {
   const at = Math.max(0, Math.min(n - 1, (side % 2 ? y : x) * n - .5)), i = Math.floor(at), j = Math.min(n - 1, i + 1), f = at - i;
   return [0, 1, 2].map(k => edges.data[edges.start[side] + i * 3 + k] * (1 - f) + edges.data[edges.start[side] + j * 3 + k] * f);
 }
+const sourceButton = id => document.querySelector(`[name=source][value="${id}"]`);
 // Each source gives the colour at x, y (0-1) of the screen at time t.
 const sources = {
   tv: ['TV', () => (x, y) => {
@@ -311,13 +370,30 @@ const sources = {
   finder: ['LED finder', () => () => BLACK],
   layout: ['Side check', () => () => BLACK],
 };
-for (const [id, [name]] of Object.entries(sources)) {
+// On the board these are one switch: whatever is chosen lights the strip. TV and the add-ons keep working
+// with this page closed. The others are sent from here, so the strip goes back to them when it closes.
+if (onBoard) for (const a of ADDONS) sources[`addon:${a.id}`] = [a.name, sources.tv[1]];
+const isLive = () => view.source === 'tv' || view.source.startsWith('addon:');
+if (onBoard) view.source = 'tv'; // opening the page changes nothing; showAddons picks the add-on that is on
+const order = Object.entries(sources).sort(([a], [b]) => b.startsWith('addon:') - a.startsWith('addon:')).sort(([a], [b]) => (b === 'tv') - (a === 'tv'));
+for (const [id, [name]] of order) {
   const label = document.createElement('label');
   const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'source', value: id, checked: id === view.source });
-  input.onchange = () => { view.source = id; save(); };
+  input.onchange = () => { view.source = id; if (onBoard && isLive()) return chooseLive(id); save(); if (onBoard) { setSending(true); showAddons(); } };
   label.append(input, name);
-  $('sources').append(label);
+  $(onBoard && id !== 'tv' && !id.startsWith('addon:') ? 'patterns' : 'sources').append(label);
 }
+
+// --- Tabs ---
+function showTab() {
+  const page = { '#configuration': 'strip', '#board': 'board', '#addons': 'addons', '#misc': 'misc' }[location.hash] ?? 'lights';
+  document.body.dataset.page = page;
+  const current = (a, on) => on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of $('tabs').children) current(a, (a.hash === '#lights') === (page === 'lights'));
+  for (const a of $('subtabs').children) current(a, a.hash === location.hash);
+}
+addEventListener('hashchange', showTab);
+showTab();
 
 // --- Controls ---
 const sliders = [
@@ -401,16 +477,12 @@ showStrip();
 const sideName = side => side[0].toUpperCase() + side.slice(1);
 function layoutChanged(side) {
   const count = sideOrder(settings).reduce((sum, s) => sum + settings[s], 0);
-  settings.offset = Math.max(0, Math.min(count - 1, settings.offset));
   leds = ledPositions(settings);
-  $('offset').max = Math.max(0, count - 1);
-  $('offset').value = settings.offset;
   glow = null; // the LED count may differ, so do not smooth from old values
   view.led = Math.max(1, Math.min(leds.length, view.led));
   $('led').max = Math.max(1, leds.length);
   $('led').value = view.led;
   $('total').textContent = `${leds.length} LEDs`;
-  $('offsetOut').textContent = `${settings.offset} LEDs`;
   for (const s of Object.keys(SIDE_COLORS)) if (document.activeElement !== $(`n-${s}`)) $(`n-${s}`).value = settings[s];
   for (const { side: s, row, inputs } of gapRows) {
     row.hidden = !settings[s];
@@ -420,7 +492,7 @@ function layoutChanged(side) {
   sideOrder(settings).forEach((s, i) => { $(`n-${s}`).parentElement.style.order = i; });
   if (side !== undefined) {
     activeSide = side;
-    if (view.source !== 'layout') $('sources').querySelector('[value=layout]').click();
+    if (view.source !== 'layout') sourceButton('layout').click();
     save();
   }
 }
@@ -470,29 +542,19 @@ for (const [side, color] of Object.entries(SIDE_COLORS)) {
 }
 $('corner').value = settings.corner;
 $('clockwise').value = String(settings.clockwise);
-$('corner').onchange = () => { settings.corner = $('corner').value; layoutChanged(null); };
-$('clockwise').onchange = () => { settings.clockwise = $('clockwise').value === 'true'; layoutChanged(null); };
-$('offset').oninput = () => { settings.offset = Number($('offset').value); layoutChanged(null); };
-let picking = false;
-const setPicking = on => {
-  picking = on;
-  $('pickFirst').textContent = on ? 'Click the first LED on the picture' : 'Pick on the TV picture';
-  $('pickFirst').setAttribute('aria-pressed', on);
-};
-$('pickFirst').onclick = () => setPicking(!picking);
-// Makes the LED nearest to this spot the first one, keeping the current direction.
-function startAt({ side, x, y }) {
-  settings.corner = cornerBefore(side, settings.clockwise);
-  const far = p => Math.hypot(p.x - x, p.y - y);
-  const all = ledPositions({ ...settings, offset: 0 });
-  settings.offset = all.reduce((best, p, i) => far(p) < far(all[best]) ? i : best, 0);
+function setStart(start) {
+  Object.assign(settings, start);
+  $('corner').value = settings.corner;
+  $('clockwise').value = String(settings.clockwise);
+  layoutChanged(null);
 }
+$('corner').onchange = () => setStart(chooseCorner(settings, $('corner').value, settings.clockwise));
+$('clockwise').onchange = () => setStart(chooseDirection(settings, settings.corner, $('clockwise').value === 'true'));
 // Start buttons on the picture itself; x and y say where on the screen they sit
 const spots = Object.entries({
-  'top-left': [0, 0], top: [.5, 0], 'top-right': [1, 0], left: [0, .5], right: [1, .5],
-  'bottom-left': [0, 1], bottom: [.5, 1], 'bottom-right': [1, 1],
+  'top-left': [0, 0], 'top-right': [1, 0], 'bottom-left': [0, 1], 'bottom-right': [1, 1],
 }).map(([place, [x, y]]) => {
-  const b = button(sideName(spaced(place)), () => setPath(place, tour.clockwise));
+  const b = button(sideName(spaced(place)), () => tour ? setPath(place, tour.clockwise) : setStart(chooseCorner(settings, place, settings.clockwise)));
   $('spots').append(b);
   return { place, x, y, b };
 });
@@ -522,50 +584,23 @@ function drawCounts() {
     box.style.top = `${tvBox.y + inset + y * (tvBox.h - 2 * inset - box.offsetHeight)}px`;
     if (document.activeElement !== input) input.value = sideCount(side);
   }
-  const first = $('firstPart');
-  if (first && document.activeElement !== first) first.value = tour.counts[0];
 }
 function drawSpots() {
-  $('spots').hidden = !startStep();
-  if (!startStep()) return;
+  $('spots').hidden = !choosing();
+  if (!choosing()) return;
   const inset = 8;
   for (const { place, x, y, b } of spots) {
     b.style.left = `${tvBox.x + inset + x * (tvBox.w - 2 * inset - b.offsetWidth)}px`;
     b.style.top = `${tvBox.y + inset + y * (tvBox.h - 2 * inset - b.offsetHeight)}px`;
-    b.setAttribute('aria-pressed', tour.start === place);
+    b.setAttribute('aria-pressed', (tour ? tour.corner : settings.corner) === place);
   }
 }
 const startStep = () => tour && tourSteps()[tour.at] === 'start';
-const canPick = () => tour ? startStep() : picking || view.source === 'layout';
-$('stage').onclick = e => {
-  if (!canPick()) return;
-  const box = $('stage').getBoundingClientRect(), { x, y, w, h } = tvBox;
-  const px = e.clientX - box.left - x, py = e.clientY - box.top - y;
-  const spot = { x: Math.max(0, Math.min(1, px / w)), y: Math.max(0, Math.min(1, py / h)) };
-  const gaps = { left: Math.abs(px), right: Math.abs(px - w), top: Math.abs(py), bottom: Math.abs(py - h) };
-  const side = Object.keys(gaps).filter(s => tour || settings[s]).sort((a, b) => gaps[a] - gaps[b])[0];
-  if (!side) return;
-  if (tour) {
-    // The outer fifth of a side counts as its corner; the exact spot along a side is counted later.
-    const flat = side === 'top' || side === 'bottom', along = flat ? spot.x : spot.y;
-    const end = along < .2 ? 0 : along > .8 ? 1 : null;
-    const place = end === null ? side : flat ? `${side}-${['left', 'right'][end]}` : `${['top', 'bottom'][end]}-${side}`;
-    return setPath(place, tour.clockwise);
-  }
-  const edge = { left: { x: 0 }, right: { x: 1 }, top: { y: 0 }, bottom: { y: 1 } }[side];
-  startAt({ side, ...spot, ...edge });
-  $('corner').value = settings.corner;
-  setPicking(false);
-  layoutChanged(null);
-};
+// The corner and direction buttons are on the picture while the sides are shown
+const choosing = () => tour ? startStep() : view.source === 'layout';
 $('flip').onclick = () => {
-  if (tour) return setPath(tour.start, !tour.clockwise);
-  const first = leds[0];
-  settings.clockwise = !settings.clockwise;
-  if (settings.offset) startAt(first);
-  $('corner').value = settings.corner;
-  $('clockwise').value = String(settings.clockwise);
-  layoutChanged(null);
+  if (tour) return setPath(tour.corner, !tour.clockwise);
+  setStart(chooseDirection(settings, settings.corner, !settings.clockwise));
 };
 
 $('led').oninput = () => { view.led = Number($('led').value); save(); };
@@ -643,25 +678,188 @@ async function pollBoard() {
   serverUp = info !== null;
   if (info && info.version !== board.version) return location.reload(); // updated: load the new panel
   if (info) { board = info; receiver = `${info.wifi.address ?? '192.168.4.1'}, port ${info.tvPort}`; connected = info.source === 'tv' ? [info.tv] : []; }
+  if (info && info.settings !== settingsSeen && !tour && !saveTimer) {
+    settingsSeen = info.settings;
+    if (performance.now() - savedAt > 2500) await catchUp();
+  }
   showWifi();
+  showAddons();
   showUpdate();
   setTimeout(pollBoard, 1000);
 }
 async function pollFrame() {
   let wait = 500;
-  if (view.source === 'tv' && !tour && !document.hidden) try {
+  if (isLive() && !tour && !document.hidden) try {
     const r = await fetch('/api/frame');
     if (r.status === 200) {
       const data = new Uint8Array(await r.arrayBuffer()), count = [...data.subarray(3, 7)];
       let next = 7;
-      edges = { count, data, start: count.map(n => { const at = next; next += n * 3; return at; }) };
+      const fromAddon = data[1] === 76; // "AL"
+      addonLeds = fromAddon ? data.subarray(3) : null;
+      edges = fromAddon ? null : { count, data, start: count.map(n => { const at = next; next += n * 3; return at; }) };
       frameBytes = data.length;
       frames.push(performance.now());
       wait = 60;
-    } else edges = null;
-  } catch { edges = null; }
+    } else edges = addonLeds = null;
+  } catch { edges = addonLeds = null; }
   setTimeout(pollFrame, wait);
 }
+// --- Add-ons. settings.addons holds the ones that were added, settings.addon the one that is on. ---
+const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+const addonName = () => onBoard && board.source === 'addon' ? ADDONS.find(a => a.id === settings.addon)?.name ?? 'an add-on' : '';
+const addonViews = ADDONS.map(addon => {
+  const v = { addon, note: '', busy: false };
+  v.status = element('p', { className: 'hint' });
+  v.status.setAttribute('role', 'status');
+  v.inputs = addon.fields.map(f => element('input', { type: 'text', placeholder: f.placeholder ?? '', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, style: 'margin: 0' }));
+  v.add = button('Add', () => { v.editing = true; showAddons(); v.inputs[0]?.focus(); });
+  v.save = element('button', { className: 'primary', textContent: 'Save and connect' });
+  v.remove = button('Remove', () => {
+    const { [addon.id]: _, ...rest } = settings.addons ?? {};
+    settings.addons = rest;
+    if (settings.addon === addon.id) settings.addon = '';
+    v.editing = false; v.note = '';
+    save(); showAddons();
+  });
+  v.remove.type = 'button'; // so it does not send the form
+  v.form = element('form', {}, ...addon.fields.map((f, i) => element('label', { className: 'field' }, f.label, v.inputs[i])), element('div', { className: 'actions' }, v.save, v.remove));
+  v.form.onsubmit = e => {
+    e.preventDefault();
+    const values = Object.fromEntries(addon.fields.map((f, i) => [f.key, v.inputs[i].value.trim()]));
+    v.note = addon.fields.map(f => f.check?.(values[f.key]) ?? '').find(Boolean) ?? '';
+    if (v.note) return showAddons();
+    settings.addons = { ...settings.addons, [addon.id]: values };
+    v.editing = false;
+    document.activeElement?.blur();
+    turnOn(v);
+  };
+  v.box = element('div', { className: 'addon' }, element('strong', { textContent: addon.name, style: 'font-weight: 500' }), v.status, v.add, v.form);
+  return v;
+});
+$('addons').append(...addonViews.map(v => v.box));
+const addonOn = () => addonViews.find(v => v.addon.id === settings.addon);
+const strip = () => ({ address: board.wifi.address ?? location.hostname, port: board.ddpPort, leds: leds.length });
+function connect(v) {
+  v.leds = leds.length;
+  return v.addon.connect?.(settings.addons[v.addon.id], strip());
+}
+// The add-on that is on needs to know when the number of LEDs changes.
+async function tellAddon() {
+  const v = addonOn();
+  if (!v || v.busy || v.leds === leds.length) return;
+  try { await connect(v); v.note = ''; } catch (e) { v.note = e.message; }
+  showAddons();
+}
+// TV or an add-on was chosen: that is what lights the strip from now on.
+function chooseLive(id) {
+  const v = addonViews.find(v => `addon:${v.addon.id}` === id);
+  for (const other of addonViews) other.note = '';
+  if (v) return turnOn(v);
+  settings.addon = '';
+  setSending(false);
+  save(); showAddons();
+}
+async function turnOn(v) {
+  v.busy = true; v.note = '';
+  setSending(false);
+  view.source = `addon:${v.addon.id}`;
+  showAddons();
+  try {
+    await connect(v);
+    settings.addon = v.addon.id; // only one can light the strip at a time
+    v.started = performance.now();
+    v.controls = null;
+  } catch (e) { v.note = e.message; }
+  v.busy = false;
+  if (!settings.addon) view.source = 'tv'; // it did not work: the lights still follow the TV
+  save(); showAddons();
+}
+// Another open panel changed something.
+async function catchUp() {
+  const now = await getJson('/api/settings');
+  if (!now || !Object.keys(now).length || tour || saveTimer) return;
+  settings = { ...DEFAULTS, ...LAYOUT, ...HARDWARE, ...now };
+  refresh.forEach(f => f()); showStrip(); layoutChanged();
+}
+// --- Controls an add-on offers ---
+let shownControls = null;
+function controlRow(v, c) {
+  const send = async value => {
+    v.note = '';
+    try { await c.set(value); if (c.reload) loadControls(v); } catch (e) { v.note = e.message; showAddons(); }
+  };
+  if (c.type === 'choice') {
+    const select = element('select', { title: c.hint ?? '' }), groups = {};
+    for (const [value, name, group] of c.options) (group ? groups[group] ??= select.appendChild(element('optgroup', { label: group })) : select).append(option(value, name));
+    select.value = c.value;
+    select.onchange = () => send(select.value);
+    return element('label', { className: 'field', title: c.hint ?? '' }, c.label, select);
+  }
+  if (c.type === 'switch') {
+    const input = element('input', { type: 'checkbox', checked: Boolean(c.value) });
+    input.onchange = () => send(input.checked);
+    return element('label', { className: 'check', title: c.hint ?? '' }, input, c.label);
+  }
+  if (c.type === 'color') {
+    const input = element('input', { type: 'color', value: c.value });
+    input.onchange = () => send(input.value);
+    return element('label', { className: 'addonColor', title: c.hint ?? '' }, c.label, input);
+  }
+  const text = n => `${Math.round(n * 100) / 100}${c.unit ?? ''}`;
+  const input = element('input', { type: 'range', min: c.min, max: c.max, step: c.step, id: `addon-${c.id}` }), value = element('output', { textContent: text(c.value) });
+  input.value = c.value;
+  input.oninput = () => { value.textContent = text(input.valueAsNumber); };
+  input.onchange = () => send(input.valueAsNumber);
+  return element('div', { className: 'row', title: c.hint ?? '' }, element('label', { textContent: c.label, htmlFor: input.id }), value, input);
+}
+async function loadControls(v) {
+  if (!v.addon.controls) return;
+  const asked = v.asked = {};
+  let list = [];
+  try { list = await v.addon.controls(settings.addons[v.addon.id], strip()); } catch (e) { v.note = e.message; }
+  if (v.asked !== asked || addonOn() !== v) return; // something newer was chosen
+  const open = $('addonControls').querySelector('details')?.open ?? false, more = list.filter(c => c.more);
+  $('addonControls').replaceChildren(...list.filter(c => !c.more).map(c => controlRow(v, c)));
+  if (more.length) $('addonControls').append(element('details', { open }, element('summary', { textContent: 'More' }), ...more.map(c => controlRow(v, c))));
+  showAddons();
+}
+function showAddons() {
+  const on = addonOn(), shown = addonViews.find(v => v.busy) ?? on ?? addonViews.find(v => v.note && settings.addons?.[v.addon.id]);
+  // The buttons at the top show what lights the strip, also when another panel changed it.
+  if (isLive() && !addonViews.some(v => v.busy)) view.source = on ? `addon:${on.addon.id}` : 'tv';
+  for (const v of addonViews) {
+    const { addon } = v, saved = settings.addons?.[addon.id];
+    v.leds ??= leds.length;
+    v.save.disabled = v.busy;
+    v.add.hidden = Boolean(saved || v.editing);
+    v.form.hidden = !saved && !v.editing;
+    v.remove.textContent = saved ? 'Remove' : 'Cancel';
+    sourceButton(`addon:${addon.id}`).parentElement.hidden = !saved;
+    addon.fields.forEach((f, i) => { if (saved && !v.note && document.activeElement !== v.inputs[i] && v.filled !== saved) v.inputs[i].value = saved[f.key] ?? ''; });
+    v.filled = saved;
+    const text = v.busy ? 'Connecting…' : v.note || (saved ? `Added. Choose ${addon.name} at the top to use it.` : addon.about);
+    if (v.status.textContent !== text) v.status.textContent = text;
+    v.status.classList.toggle('bad', !v.busy && Boolean(v.note));
+  }
+  const radio = sourceButton(view.source);
+  if (radio && !radio.checked) radio.checked = true;
+  $('addonCard').hidden = !shown;
+  document.body.classList.toggle('solo', !shown);
+  if (shown) {
+    const { addon } = shown, saved = settings.addons?.[addon.id];
+    const waiting = shown === on && !sending && !board.addonSending && performance.now() - (shown.started ?? 0) > 4000;
+    setText('addonTitle', addon.name);
+    setText('addonStatus', shown.busy ? 'Connecting…' : shown.note || (waiting ? addon.waiting : sending ? `The lights show ${sources[view.source][0]}. Choose ${addon.name} at the top to go back.` : `The lights follow ${addon.name}.`));
+    $('addonStatus').style.color = !shown.busy && (shown.note || waiting) ? '#ff7b72' : '';
+    $('addonLink').hidden = !addon.open || !saved;
+    if (addon.open && saved) { $('addonLink').href = addon.open(saved); setText('addonLink', `Open ${addon.name}`); }
+  }
+  if (shownControls !== on || (on && on.controls === null)) {
+    shownControls = on;
+    if (on) { on.controls = undefined; loadControls(on); } else $('addonControls').replaceChildren();
+  }
+}
+if (!onBoard) document.body.classList.add('solo');
 function showUpdate() {
   const u = board.update, working = ['checking', 'installing', 'restarting'].includes(u.state);
   setText('updateLog', `Version ${board.version}. ` + ({
@@ -776,7 +974,7 @@ $('point').onclick = () => tvSession(async (ws, ask) => {
   ws.send(JSON.stringify({ Event: 0, key: 'rpcServer', value: receiver }));
   ws.send(JSON.stringify({ Event: 0, key: 'enabled', value: 'true' }));
   await ask('rpcServer');
-  $('sources').querySelector('[value=tv]').click();
+  sourceButton('tv').click();
   return `The TV now streams to ${receiver}.\nIt was set to: ${before}`;
 });
 
@@ -787,15 +985,22 @@ $('wledIp').value = view.wledIp;
 $('wledIp').onchange = () => { view.wledIp = $('wledIp').value.trim(); save(); checkStrip(true); };
 $('checkWled').onclick = () => checkStrip(true);
 $('send').checked = false;
+// Sends nothing, so TV or the add-on takes over at once. Waits for colours that are still on their way.
+function letGo() {
+  if (busy) return setTimeout(letGo, 20);
+  if (!sending) fetch('/strip', { method: 'POST' }).catch(() => {});
+}
 function setSending(on) {
+  const wasOn = sending;
   sending = $('send').checked = on;
   sendFailed = false; sentLength = 0;
+  if (wasOn && !on && onBoard) letGo();
   checkStrip(on);
 }
 $('send').onchange = () => setSending($('send').checked);
 async function sendStrip(now) {
   // On the board the TV's colours are already shown without the panel's help.
-  if (onBoard && view.source === 'tv' && !tour) return;
+  if (onBoard && isLive() && !tour) return;
   if (!sending || busy || !out.length || out.length > MAX_SEND || now - lastSent < (sendFailed ? 1000 : 30)) return;
   busy = true; lastSent = now;
   try {
@@ -815,10 +1020,10 @@ async function checkStrip(asked = false) {
   const check = ++checks;
   const say = (text, tone = '') => { setText('wledLog', text); $('wledLog').className = `hint ${tone}`; };
   if (onBoard) {
-    if (settings.pin === null) return say('Choose the data pin first, under LED strip type and power.', 'bad');
+    if (settings.pin === null) return say('Choose the data pin first, under Configuration.', 'bad');
     if (!board.output) return say(`GPIO ${settings.pin} is not sending yet. If this stays, choose another pin.`, 'bad');
     if (sending && sendFailed) return say('Sending failed.', 'bad');
-    return say(sending ? `The strip follows this preview, on GPIO ${settings.pin}.` : 'Off. The strip follows the TV by itself.', 'ok');
+    return say(sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]} on GPIO ${settings.pin}. Keep this page open and visible.` : `Working on GPIO ${settings.pin}. The strip follows ${addonName() || 'the TV'}.`, 'ok');
   }
   if (asked) { say(`Checking ${view.wledIp}…`); health = null; showHealth(); }
   else if (!sending) return say('Off. The strip is not being controlled from here.');
@@ -851,17 +1056,15 @@ checkStrip();
 // --- Guided setup ---
 const sum = list => list.reduce((a, b) => a + b, 0);
 const heading = (side, clockwise) => ({ top: ['left', 'right'], right: ['up', 'down'], bottom: ['right', 'left'], left: ['down', 'up'] })[side][Number(clockwise)];
-const endCorner = (side, clockwise) => cornerBefore(side, !clockwise);
 const TEST_LEDS = 15; // lit before any side has been counted
 const tourSteps = () => [...(onBoard ? [] : ['connect']), 'strip', 'start', 'count', 'gaps', 'colours', 'walk'];
 
 function startTour() {
-  const { corner, clockwise, offset } = settings;
-  const side = sideOrder(settings)[0];
+  location.hash = 'configuration';
+  const { corner, clockwise } = settings;
   tour = {
-    at: 0, before: { ...settings }, wasSending: sending, clockwise,
-    start: offset ? side : corner,
-    counts: offset ? [settings[side] - offset, ...sideOrder(settings).slice(1).map(s => settings[s]), offset] : sideOrder(settings).map(s => settings[s]),
+    at: 0, before: { ...settings }, wasSending: sending, corner, clockwise,
+    counts: sideOrder(settings).map(s => settings[s]), // in the order of tourSides()
     side: null, // side whose number is being edited
   };
   document.body.classList.add('touring');
@@ -890,37 +1093,27 @@ function endTour(keep) {
   save();
   $('startTour').focus();
 }
+const tourSides = () => sideOrder(tour);
 function applyTour() {
   // Before the counting step, stand in some LEDs so the preview can show start and direction.
   let counts = tour.counts;
-  if (tour.at <= tourSteps().indexOf('start')) counts = CORNERS.includes(tour.start) ? [TEST_LEDS] : [TEST_LEDS, 0, 0, 0, TEST_LEDS];
-  const { gaps, inches } = settings;
-  Object.assign(settings, layoutFromStretches(tour.start, tour.clockwise, counts), { gaps, inches });
+  if (tour.at <= tourSteps().indexOf('start')) counts = [TEST_LEDS, 0, 0, 0];
+  const { corner, clockwise } = tour;
+  Object.assign(settings, { corner, clockwise, offset: 0 }, Object.fromEntries(tourSides().map((s, i) => [s, counts[i]])));
   layoutChanged();
 }
 // A new start or direction changes which side comes when, so the counts move with their sides.
-function setPath(start, clockwise) {
-  const bySide = {};
-  stretches(tour.start, tour.clockwise).forEach((s, i) => { bySide[s] = (bySide[s] ?? 0) + tour.counts[i]; });
-  tour.start = start;
-  tour.clockwise = clockwise;
-  const sides = stretches(start, clockwise);
-  tour.counts = sides.map(s => bySide[s]);
-  if (sides.length === 5) { tour.counts[4] = Math.floor(bySide[start] / 2); tour.counts[0] -= tour.counts[4]; }
+function setPath(corner, clockwise) {
+  const bySide = Object.fromEntries(tourSides().map((s, i) => [s, tour.counts[i]]));
+  Object.assign(tour, { corner, clockwise });
+  tour.counts = tourSides().map(s => bySide[s]);
   showStep(false);
 }
 const inRange = n => Math.max(0, Math.min(MAX_PER_SIDE, Math.round(n) || 0));
-const sideCount = side => sum(stretches(tour.start, tour.clockwise).map((s, i) => s === side ? tour.counts[i] : 0));
+const sideCount = side => tour.counts[tourSides().indexOf(side)];
 function setSide(side, n) {
-  const i = stretches(tour.start, tour.clockwise).indexOf(side);
   tour.side = side;
-  // The side the strip starts on part way is two stretches: LED 1 to its corner, and the rest at the end.
-  if (tour.counts.length === 5 && i === 0) splitStart(tour.counts[0], inRange(n));
-  else { tour.counts[i] = inRange(n); applyTour(); }
-}
-function splitStart(first, total) {
-  tour.counts[0] = Math.min(inRange(first), total);
-  tour.counts[4] = total - tour.counts[0];
+  tour.counts[tourSides().indexOf(side)] = inRange(n);
   applyTour();
 }
 function button(text, action, pressed) {
@@ -932,7 +1125,6 @@ function goTo(step) { tour.at = tourSteps().indexOf(step); showStep(); }
 
 function showStep(focus = true) {
   const steps = tourSteps(), step = steps[tour.at], body = $('tourBody');
-  const sides = stretches(tour.start, tour.clockwise);
   let title, text, next = 'Next';
   // Fields lent to a step go home before the step is redrawn
   $('sendCard').append($('wledFields'));
@@ -951,22 +1143,12 @@ function showStep(focus = true) {
     body.append($('stripFields'));
   } else if (step === 'start') {
     title = 'Where does the strip start, and which way does it go?';
-    text = 'Press the matching corner or side on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';
-    const side = stretches(tour.start, tour.clockwise)[0];
-    const place = CORNERS.includes(tour.start) ? `the ${spaced(tour.start)} corner` : `the middle of the ${tour.start}`;
-    body.append(Object.assign(document.createElement('strong'), { textContent: `Starts at ${place} and goes ${heading(side, tour.clockwise)} along the ${side}.` }));
+    text = 'Press the matching corner on the TV picture. The start is the end where the ESP32 is connected, seen from the front. If the arrow points the wrong way, press Change direction.';
+    const side = tourSides()[0];
+    body.append(Object.assign(document.createElement('strong'), { textContent: `Starts at the ${spaced(tour.corner)} corner and goes ${heading(side, tour.clockwise)} along the ${side}.` }));
   } else if (step === 'count') {
     title = 'How many LEDs are on each side?';
     text = 'Fill in the numbers on the TV picture. The green LEDs should be the first and last LED of each side, next to the corners. If the strip stops before a corner, that is fine: you set the gap in the next step. Start with the side where LED 1 is and follow the arrow, because each side moves the ones after it. Use 0 for a side without LEDs.';
-    if (tour.counts.length === 5) {
-      const corner = spaced(endCorner(sides[0], tour.clockwise));
-      const label = Object.assign(document.createElement('label'), { textContent: `LEDs from LED 1 to the ${corner} corner`, className: 'field' });
-      const input = Object.assign(document.createElement('input'), { type: 'number', id: 'firstPart', min: 0, max: MAX_PER_SIDE, value: tour.counts[0] });
-      input.oninput = () => { tour.side = sides[0]; splitStart(Number(input.value), sideCount(sides[0])); };
-      label.append(input);
-      body.append(label);
-      text += ' LED 1 and the last LED are green too, and should meet.';
-    }
     next = 'The green LEDs are right, next';
   } else if (step === 'gaps') {
     title = 'Does the strip stop before the corners?';
@@ -1022,8 +1204,9 @@ $('tourBack').onclick = () => { tour.at--; showStep(); };
 $('tourSkip').onclick = () => { tour.at++; showStep(); };
 $('tourNext').onclick = () => {
   if (tour.at < tourSteps().length - 1) { tour.at++; return showStep(); }
-  $('sources').querySelector('[value=scene]').click();
+  if (onBoard) { view.source = 'tv'; tour.wasSending = false; } else sourceButton('scene').click(); // back to the TV or the add-on
   endTour(true);
+  if (onBoard) showAddons();
 };
 
 // What the strip shows at each step, by position along the strip rather than by layout.
@@ -1031,7 +1214,7 @@ function tourLight(t) {
   const step = tourSteps()[tour.at], level = settings.brightness / 100;
   const light = Array.from({ length: Math.max(leds.length, TEST_LEDS) }, () => [0, 0, 0, 0]);
   const mark = (i, by = 1) => { if (light[i]) light[i] = marker(level * by); };
-  const sides = stretches(tour.start, tour.clockwise);
+  const sides = tourSides();
   const from = i => sum(tour.counts.slice(0, i));
   const run = (length, speed) => { const head = Math.floor(t * speed) % length; for (let k = 0; k < 4; k++) if (head >= k) mark(head - k, .3 ** k); };
   const paint = (i, by) => { for (let k = from(i); k < from(i) + tour.counts[i]; k++) if (light[k]) light[k] = [...SIDE_COLORS[sides[i]].map(v => v * level * by), 0]; };
@@ -1073,8 +1256,7 @@ function drawStage(lit) {
   tvBox = { x, y, w: tvW, h: tvH };
   drawSpots();
   drawCounts();
-  $('stage').style.cursor = canPick() ? 'pointer' : '';
-  $('flip').hidden = !leds.length || (tour ? !startStep() : view.source !== 'layout');
+  $('flip').hidden = !leds.length || !choosing();
 
   g.save();
   g.globalCompositeOperation = 'lighter';
@@ -1126,11 +1308,9 @@ function drawStage(lit) {
     g.fillStyle = '#010102'; g.font = '600 12px Inter, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('1', mx, my + .5);
     if (!$('flip').hidden) {
-      // Just past the arrow's tip, kept inside the card
       const bw = $('flip').offsetWidth, bh = $('flip').offsetHeight;
-      const bx = mx + dx * (38 + bw / 2) + nx * (bw / 2 - 9), by = my + dy * (38 + bh / 2);
-      $('flip').style.left = `${Math.max(8, Math.min(w - bw - 8, bx - bw / 2))}px`;
-      $('flip').style.top = `${Math.max(8, Math.min(h - bh - 8, by - bh / 2))}px`;
+      $('flip').style.left = `${x + (tvW - bw) / 2}px`;
+      $('flip').style.top = `${y + (tvH - bh) / 2}px`;
     }
   }
   if (tour || view.source === 'layout') {
@@ -1169,8 +1349,8 @@ function setText(id, text) { if ($(id).textContent !== text) $(id).textContent =
 function drawReadouts(now) {
   frames = frames.filter(t => now - t < 2000);
   const live = frames.length > 0;
-  setText('status', !serverUp ? (onBoard ? 'Afterglow is not answering' : 'Panel server offline') : live || (onBoard && connected.length) ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
-  $('status').classList.toggle('live', serverUp && (live || (onBoard && connected.length > 0)));
+  setText('status', !serverUp ? (onBoard ? 'Afterglow is not answering' : 'Panel server offline') : onBoard && board.source === 'panel' ? (sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]}` : 'Another open panel controls the lights') : addonName() ? `Following ${addonName()}` : (onBoard ? connected.length : live) ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
+  $('status').classList.toggle('live', serverUp && (onBoard ? board.source !== 'none' : live));
   setText('fps', onBoard ? (board.source === 'tv' ? `${board.tvFps} fps` : 'None') : live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
   let gap = 0;
   for (let i = 1; i < frames.length; i++) gap = Math.max(gap, frames[i] - frames[i - 1]);
@@ -1180,9 +1360,9 @@ function drawReadouts(now) {
   setText('ledOut', leds.length ? `${view.led} of ${leds.length}, ${leds[view.led - 1].side}` : 'No LEDs');
   setText('rawValue', raw[view.led - 1]?.map(Math.round).join(', ') ?? '–');
   setText('outValue', out[view.led - 1]?.map(Math.round).join(', ') ?? '–');
-  const waiting = !tour && view.source === 'tv' && !live;
+  const waiting = !tour && isLive() && !live;
   $('empty').hidden = !waiting;
-  if (waiting) setText('empty', connected.length ? 'The TV is connected but is not sending frames.' : `Waiting for the TV to connect to ${receiver || 'this panel'}.`);
+  if (waiting) setText('empty', view.source !== 'tv' ? `Waiting for colours from ${sources[view.source][0]}.` : connected.length ? 'The TV is connected but is not sending frames.' : `Waiting for the TV to connect to ${receiver || 'this panel'}.`);
 }
 
 let last = performance.now();
@@ -1193,7 +1373,8 @@ function tick(now) {
     glow = tourLight(now / 1000);
   } else if (!frozen || !glow) {
     sample = sources[view.source][1](now / 1000);
-    raw = leds.map(p => sample(p.x, p.y));
+    const addon = isLive() && addonLeds;
+    raw = leds.map((p, i) => addon ? [0, 1, 2].map(k => addon[i * 3 + k] ?? 0) : sample(p.x, p.y));
     let target = mapColors(raw, { ...settings, rgbw: settings.rgbw && STRIPS[settings.strip].white });
     // These two light physical LEDs directly: brightness applies, other adjustments and smoothing do not.
     const direct = view.source === 'finder' || view.source === 'layout';
@@ -1202,7 +1383,7 @@ function tick(now) {
       const level = (!activeSide || p.side === activeSide ? 1 : .08) * settings.brightness / 100;
       return p.last ? marker(level) : [...SIDE_COLORS[p.side].map(v => v * level), 0];
     });
-    glow = direct ? target : smooth(glow, target, now - last, settings.smoothing);
+    glow = direct ? target : smooth(glow, target, now - last, addon ? 0 : settings.smoothing);
   }
   last = now;
   power = limitPower(glow, settings);
@@ -1215,6 +1396,7 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 if (!sources[view.source]) view.source = 'scene';
+if (settings.offset) { settings.offset = 0; save(); } // earlier versions could start at any LED
 layoutChanged();
 // On the board, Wi-Fi comes first. showWifi opens the setup once that works.
 if (onBoard ? board.wifi.online && !Object.keys(stored).length : !view.setupSeen) startTour();

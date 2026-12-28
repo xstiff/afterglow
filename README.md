@@ -12,7 +12,7 @@ ESP32-S3, which lights an LED strip behind the TV.
 
 | Part | Status |
 |---|---|
-| ESP32-S3 firmware with setup, control panel and wireless updates | Runs on a real board. Light output not yet tried with a strip |
+| ESP32-S3 firmware with setup, control panel and wireless updates | Works on a real board with a WS2811 strip. SK6812 and the others are not yet tried |
 | Samsung TV app | Builds and passes its tests. Not yet tried on a TV |
 | Home Assistant | Planned |
 
@@ -22,6 +22,7 @@ ESP32-S3, which lights an LED strip behind the TV.
 - **SK6812 RGBW, WS2812B, WS2815 and WS2811** strips
 - **A power limit**, so the strip never asks for more than your power supply can give
 - **Colour settings** with a live preview: brightness, saturation, smoothing, colour balance and more
+- **Add-ons**, such as [LedFx](https://www.ledfx.app) for lights that move with music (in the beta). You can [make your own](docs/ADDONS.md)
 - **Updates over Wi-Fi**, with a stable and a beta channel
 - **Black bars** in films are skipped
 - **Stays at home:** the colours go straight from the TV to the board. The board only goes online to look for updates

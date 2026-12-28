@@ -144,7 +144,7 @@ async function wledInfo(res, ip) {
 }
 
 const hosts = [`localhost:${UI_PORT}`, `127.0.0.1:${UI_PORT}`];
-const files = { '/': ['index.html', 'text/html'], '/leds.mjs': ['leds.mjs', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
+const files = { '/': ['index.html', 'text/html'], '/leds.mjs': ['leds.mjs', 'text/javascript'], '/addons.mjs': ['addons.mjs', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 const ui = http.createServer(async (req, res) => {
   // Only this page may use the server, not other websites open in the browser.
   const origin = req.headers.origin;

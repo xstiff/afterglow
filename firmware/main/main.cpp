@@ -30,7 +30,7 @@ using namespace afterglow;
 static const char* TAG = "afterglow";
 static const char* VERSION = esp_app_get_description()->version;  // from firmware/version.txt
 static const char* UPDATES = "https://xstiff.github.io/afterglow/";
-static constexpr uint16_t TV_PORT = 21325;
+static constexpr uint16_t TV_PORT = 21325, DDP_PORT = 4048;
 static constexpr int64_t SOURCE_TIMEOUT_US = 2000000;  // go dark this long after the last data
 static constexpr size_t MAX_FRAME = Frame::HEADER + 4 * 255 * 3;
 static constexpr size_t MAX_SETTINGS = 4000;
@@ -41,6 +41,7 @@ struct Config {
   Colour colour;
   Strip strip;
   int pin = -1;  // -1: not chosen yet, nothing is sent
+  std::string addon;  // id of the add-on that is on: follow its colours instead of the picture
 };
 
 // Everything below is shared between tasks and guarded by `lock`.
@@ -51,9 +52,13 @@ static std::string settingsJson = "{}";  // as the panel sent it
 static Rgbw direct[MAX_LEDS];            // LED values sent by the panel, for setup and test patterns
 static size_t directCount;
 static int64_t directAt = -SOURCE_TIMEOUT_US;
-static uint8_t frameData[MAX_FRAME];     // last colours from the TV
-static size_t frameSize;
-static int64_t frameAt = -SOURCE_TIMEOUT_US;
+struct Feed {                            // last colours from one sender
+  uint8_t data[std::max(MAX_FRAME, MAX_LEDS * 3)];
+  size_t size;
+  int64_t at = -SOURCE_TIMEOUT_US;
+  bool fresh(int64_t t) const { return t - at < SOURCE_TIMEOUT_US; }
+};
+static Feed picture, addon;              // picture: a Frame. addon: R G B per LED
 static uint32_t frameFrom;               // the TV's address
 
 static std::string channelName = "stable", latest;  // where updates come from, and the version found there
@@ -71,6 +76,9 @@ struct Guard {
 };
 
 // ---------------------------------------------------------------- settings
+
+// What the strip follows: an add-on that is on and sending, otherwise the picture. Call with the lock held.
+static const Feed& feed(int64_t t) { return !config.addon.empty() && addon.fresh(t) ? addon : picture; }
 
 static float number(const cJSON* from, const char* name, float low, float high, float fallback) {
   const cJSON* v = cJSON_GetObjectItemCaseSensitive(from, name);
@@ -130,6 +138,7 @@ static bool readConfig(const char* json, Config& out) {
   c.colour.rgbw = c.strip.white && flag(root, "rgbw", true);
   const int pin = int(number(root, "pin", -1, 99, -1));
   c.pin = usablePin(pin) ? pin : -1;
+  c.addon = text(root, "addon");
   cJSON_Delete(root);
   out = c;
   return true;
@@ -216,7 +225,7 @@ static void render(void*) {
   static Spot spots[MAX_LEDS];
   static Rgb raw[MAX_LEDS];
   static Rgbw target[MAX_LEDS], now[MAX_LEDS], out[MAX_LEDS];
-  static uint8_t frameCopy[MAX_FRAME], wire[MAX_LEDS * 4];
+  static uint8_t frameCopy[sizeof Feed::data], wire[MAX_LEDS * 4];
   Config c;
   uint32_t version = 0;
   size_t leds = 0, sent = 0;  // sent: longest output so far, so LEDs beyond a shorter one go dark
@@ -225,20 +234,22 @@ static void render(void*) {
 
   while (true) {
     const int64_t t = esp_timer_get_time();
-    bool useDirect, useFrame, changed;
+    bool useDirect, useFrame, changed, useAddon = false;
     size_t size = 0;
     {
       Guard g;
       changed = version != configVersion;
       if (changed) { c = config; version = configVersion; }
       useDirect = t - directAt < SOURCE_TIMEOUT_US;
-      useFrame = !useDirect && t - frameAt < SOURCE_TIMEOUT_US;
+      const Feed& from = feed(t);
+      useFrame = !useDirect && from.fresh(t);
       if (useDirect) {
         leds = directCount;
         memcpy(now, direct, leds * sizeof(Rgbw));
       } else if (useFrame) {
-        size = frameSize;
-        memcpy(frameCopy, frameData, size);
+        useAddon = &from == &addon;
+        size = from.size;
+        memcpy(frameCopy, from.data, size);
       }
     }
     if (changed && c.pin != pin) openStrip(pin = c.pin);
@@ -248,14 +259,17 @@ static void render(void*) {
       if (n > leds) memset(now + leds, 0, (n - leds) * sizeof(Rgbw));
       leds = n;
       Frame f;
-      const bool lit = useFrame && f.parse(frameCopy, size);
+      const bool lit = useFrame && (useAddon || f.parse(frameCopy, size));
       if (lit) {
-        for (size_t i = 0; i < n; i++) raw[i] = f.at(spots[i]);
+        for (size_t i = 0; i < n; i++) {
+          if (!useAddon) raw[i] = f.at(spots[i]);
+          else for (size_t k = 0; k < 3; k++) raw[i].v[k] = i * 3 + k < size ? frameCopy[i * 3 + k] : 0;
+        }
         mapColors(raw, n, c.colour, target);
       } else {
         memset(target, 0, n * sizeof(Rgbw));
       }
-      smooth(now, target, n, (t - last) / 1000.0f, lit ? c.colour.smoothing : 200);
+      smooth(now, target, n, (t - last) / 1000.0f, !lit ? 200 : useAddon ? 0 : c.colour.smoothing);  // add-ons do their own, and must stay on the beat
     }
     last = t;
 
@@ -277,18 +291,37 @@ static void render(void*) {
   }
 }
 
-static void receiveFrames(void*) {
-  static uint8_t data[MAX_FRAME + 1];
+static int listenOn(uint16_t port) {
   const int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   sockaddr_in me = {};
   me.sin_family = AF_INET;
-  me.sin_port = htons(TV_PORT);
+  me.sin_port = htons(port);
   me.sin_addr.s_addr = htonl(INADDR_ANY);
   timeval wait = {.tv_sec = 1, .tv_usec = 0};
   if (s < 0 || bind(s, reinterpret_cast<sockaddr*>(&me), sizeof me) || setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait)) {
-    ESP_LOGE(TAG, "cannot listen for the TV");
+    ESP_LOGE(TAG, "cannot listen on port %u", port);
     vTaskDelete(nullptr);
   }
+  return s;
+}
+
+static void receiveAddon(void*) {
+  static uint8_t data[1500], rgb[MAX_LEDS * 3];
+  const int s = listenOn(DDP_PORT);
+  while (true) {
+    const int size = recv(s, data, sizeof data, 0);
+    const size_t used = size > 0 ? readDdp(data, size, rgb) : 0;
+    if (!used) continue;
+    Guard g;
+    memcpy(addon.data, rgb, used);
+    addon.size = used;
+    addon.at = esp_timer_get_time();
+  }
+}
+
+static void receiveFrames(void*) {
+  static uint8_t data[MAX_FRAME + 1];
+  const int s = listenOn(TV_PORT);
   int count = 0;
   int64_t second = esp_timer_get_time();
   while (true) {
@@ -299,9 +332,9 @@ static void receiveFrames(void*) {
     Frame f;
     if (size > 0 && size_t(size) <= MAX_FRAME && f.parse(data, size)) {
       Guard g;
-      memcpy(frameData, data, size);
-      frameSize = size;
-      frameAt = t;
+      memcpy(picture.data, data, size);
+      picture.size = size;
+      picture.at = t;
       frameFrom = from.sin_addr.s_addr;
       count++;
     }
@@ -474,7 +507,7 @@ static void update(void*) {
       const int64_t t = esp_timer_get_time();
       channel = channelName;
       automatic = autoUpdate;
-      busy = t - directAt < SOURCE_TIMEOUT_US || t - frameAt < SOURCE_TIMEOUT_US;
+      busy = t - directAt < SOURCE_TIMEOUT_US || feed(t).fresh(t);
     }
     updateState = "checking";
     const std::string version = publishedVersion(channel);
@@ -498,10 +531,12 @@ static void update(void*) {
 
 extern const uint8_t index_start[] asm("_binary_index_html_gz_start"), index_end[] asm("_binary_index_html_gz_end");
 extern const uint8_t leds_start[] asm("_binary_leds_mjs_gz_start"), leds_end[] asm("_binary_leds_mjs_gz_end");
+extern const uint8_t addons_start[] asm("_binary_addons_mjs_gz_start"), addons_end[] asm("_binary_addons_mjs_gz_end");
 extern const uint8_t icon_start[] asm("_binary_icon_svg_gz_start"), icon_end[] asm("_binary_icon_svg_gz_end");
 struct File { const char* type; const uint8_t *start, *end; };
 static const File INDEX = {"text/html; charset=utf-8", index_start, index_end};
 static const File LEDS = {"text/javascript; charset=utf-8", leds_start, leds_end};
+static const File ADDONS = {"text/javascript; charset=utf-8", addons_start, addons_end};
 static const File ICON = {"image/svg+xml", icon_start, icon_end};
 
 static esp_err_t sendFile(httpd_req_t* r) {
@@ -566,10 +601,13 @@ static esp_err_t getInfo(httpd_req_t* r) {
   cJSON_AddNumberToObject(j, "ma", drawnMa);
   cJSON_AddNumberToObject(j, "tvFps", tvFps);
   cJSON_AddNumberToObject(j, "tvPort", TV_PORT);
+  cJSON_AddNumberToObject(j, "ddpPort", DDP_PORT);
   {
     Guard g;
     const int64_t t = esp_timer_get_time();
-    cJSON_AddStringToObject(j, "source", t - directAt < SOURCE_TIMEOUT_US ? "panel" : t - frameAt < SOURCE_TIMEOUT_US ? "tv" : "none");
+    cJSON_AddStringToObject(j, "source", t - directAt < SOURCE_TIMEOUT_US ? "panel" : !feed(t).fresh(t) ? "none" : &feed(t) == &addon ? "addon" : "tv");
+    cJSON_AddBoolToObject(j, "addonSending", addon.fresh(t));
+    cJSON_AddNumberToObject(j, "settings", configVersion);  // changes when settings do, so other open panels can catch up
     char address[16] = "";
     if (frameFrom) inet_ntoa_r(frameFrom, address, sizeof address);
     cJSON_AddStringToObject(j, "tv", address);
@@ -625,10 +663,15 @@ static esp_err_t postSettings(httpd_req_t* r) {
   return done(r);
 }
 
-// LED values straight from the panel: R G B W per LED, shown for two seconds
+// LED values straight from the panel: R G B W per LED, shown for two seconds. Nothing at all ends that at once.
 static esp_err_t postStrip(httpd_req_t* r) {
   std::string body;
-  if (!fromPanel(r) || !readBody(r, body, MAX_LEDS * 4)) return ESP_OK;
+  if (!fromPanel(r)) return ESP_OK;
+  if (!r->content_len) {
+    { Guard g; directAt = -SOURCE_TIMEOUT_US; }
+    return done(r);
+  }
+  if (!readBody(r, body, MAX_LEDS * 4)) return ESP_OK;
   if (body.size() % 4) return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Wrong size");
   {
     Guard g;
@@ -639,11 +682,14 @@ static esp_err_t postStrip(httpd_req_t* r) {
   return done(r);
 }
 
+// The colours being shown, for the preview: a frame as the TV sends it, or "AL", 1, then R G B per LED from an add-on
 static esp_err_t getFrame(httpd_req_t* r) {
   std::string copy;
   {
     Guard g;
-    if (esp_timer_get_time() - frameAt < SOURCE_TIMEOUT_US) copy.assign(reinterpret_cast<char*>(frameData), frameSize);
+    const int64_t t = esp_timer_get_time();
+    const Feed& from = feed(t);
+    if (from.fresh(t)) copy.assign(&from == &addon ? "AL\1" : "").append(reinterpret_cast<const char*>(from.data), from.size);
   }
   if (copy.empty()) return done(r);
   httpd_resp_set_type(r, "application/octet-stream");
@@ -710,9 +756,10 @@ static esp_err_t postUpdate(httpd_req_t* r) {
 
 static void startWeb() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-  cfg.max_uri_handlers = 12;
+  cfg.max_uri_handlers = 14;
   cfg.stack_size = 8192;
   cfg.lru_purge_enable = true;
+  cfg.max_open_sockets = 10;  // a browser keeps up to six open
   httpd_handle_t server;
   ESP_ERROR_CHECK(httpd_start(&server, &cfg));
   const auto on = [&](const char* uri, httpd_method_t method, esp_err_t (*handler)(httpd_req_t*), const File* file = nullptr) {
@@ -722,6 +769,7 @@ static void startWeb() {
   };
   on("/", HTTP_GET, sendFile, &INDEX);
   on("/leds.mjs", HTTP_GET, sendFile, &LEDS);
+  on("/addons.mjs", HTTP_GET, sendFile, &ADDONS);
   on("/icon.svg", HTTP_GET, sendFile, &ICON);
   on("/api/info", HTTP_GET, getInfo);
   on("/api/settings", HTTP_GET, getSettings);
@@ -747,6 +795,7 @@ extern "C" void app_main() {
   startWeb();
   xTaskCreatePinnedToCore(render, "render", 6144, nullptr, 10, nullptr, 1);
   xTaskCreate(receiveFrames, "tv", 4096, nullptr, 8, nullptr);
+  xTaskCreate(receiveAddon, "addon", 4096, nullptr, 8, nullptr);
   ESP_LOGI(TAG, "Afterglow %s ready, %u bytes free", VERSION, unsigned(esp_get_free_heap_size()));
   watchWifi();
 }

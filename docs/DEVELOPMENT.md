@@ -24,7 +24,7 @@ Open http://localhost:8091. Needs Node 18 or newer, no packages to install.
 - **LEDs on each side** sets the strip layout. Change a number and that side lights up; the green LED marks its end.
 - **Gaps without LEDs** are the bare centimetres at each end of a side, so colours come from the part of the screen
   the LEDs really sit behind.
-- **Start and direction**: the first LED is marked 1 on the picture, with an arrow for the direction. Pick it by clicking, or set its corner.
+- **Start and direction**: the first LED is marked 1 on the picture, with an arrow for the direction. Choose the corner and the direction in the settings, or on the picture while a side is shown.
 - Keep the panel's tab visible while sending. Browsers pause hidden tabs, which stops the light.
 - Settings are kept in the browser. **Copy settings** gives them as JSON.
 
@@ -54,6 +54,9 @@ Anyone on your home network can open the panel; there is no login.
 
 The TV sends UDP packets to port 21325: `AG`, a version byte (1), the number of samples on the top, right, bottom and left
 edge (one byte each), then R G B for each sample in that order. Top and bottom run left to right, the sides top to bottom.
+
+Add-ons such as LedFx send DDP packets to port 4048 and are listed in `panel/addons.mjs`. [ADDONS.md](ADDONS.md) explains how to
+make one.
 
 ### Versions and updates
 

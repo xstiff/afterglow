@@ -50,20 +50,16 @@ export function ledPositions(layout) {
 export const cornerBefore = (side, clockwise) =>
   Object.keys(FIRST_SIDE).find(corner => sideOrder({ corner, clockwise })[0] === side);
 
-// Guided setup: the stretches of strip between corners, in strip order. `start` is a corner,
-// or a side when the strip begins part way along it. That side then comes up again at the end.
-export function stretches(start, clockwise) {
-  if (start in FIRST_SIDE) return sideOrder({ corner: start, clockwise });
-  return [...sideOrder({ corner: cornerBefore(start, clockwise), clockwise }), start];
+// The start is always a corner. With LEDs on only some sides, the real start is the corner before the
+// first side that has any, so that is the one these give back.
+export function chooseDirection(layout, corner, clockwise) {
+  const first = sideOrder({ corner, clockwise }).find(side => layout[side]);
+  return { corner: first ? cornerBefore(first, clockwise) : corner, clockwise, offset: 0 };
 }
-
-export function layoutFromStretches(start, clockwise, counts) {
-  const layout = { ...LAYOUT, bottom: 0, clockwise };
-  const sides = stretches(start, clockwise);
-  sides.forEach((side, i) => { layout[side] += counts[i] ?? 0; });
-  layout.corner = cornerBefore(sides[0], clockwise);
-  layout.offset = counts[4] ?? 0;
-  return layout;
+// Keeps the direction, unless only the other one has LEDs next to that corner.
+export function chooseCorner(layout, corner, clockwise) {
+  const leads = way => layout[sideOrder({ corner, clockwise: way })[0]] > 0;
+  return chooseDirection(layout, corner, !leads(clockwise) && leads(!clockwise) ? !clockwise : clockwise);
 }
 
 // ma: current of one fully lit colour channel. wled: the type number WLED uses for it.

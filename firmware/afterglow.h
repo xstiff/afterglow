@@ -94,6 +94,20 @@ struct Frame {
   }
 };
 
+// A DDP packet (http://www.3waylabs.com/ddp/): how add-ons such as LedFx send one R G B per LED, in
+// strip order. Long strips take several packets. Copies the colours into rgb, which holds MAX_LEDS * 3
+// bytes, and returns the bytes in the frame when this packet completes one, otherwise 0.
+inline size_t readDdp(const uint8_t* p, size_t size, uint8_t* rgb) {
+  if (!p || size < 10 || (p[0] & 0xC0) != 0x40 || (p[0] & 0x06)) return 0;  // version 1, and not a question or an answer
+  if (p[3] != 1 && p[3] != 255) return 0;  // 1 is the LEDs, 255 is everyone; others are for settings
+  const size_t header = p[0] & 0x10 ? 14 : 10;  // with a time code
+  const size_t at = size_t(p[4]) << 24 | size_t(p[5]) << 16 | size_t(p[6]) << 8 | p[7], length = size_t(p[8]) << 8 | p[9];
+  if (size < header || length > size - header || at > MAX_LEDS * 3) return 0;
+  const size_t room = MAX_LEDS * 3 - at, used = length < room ? length : room;
+  memcpy(rgb + at, p + header, used);
+  return p[0] & 0x01 ? at + used : 0;
+}
+
 // raw: one screen colour (0-255) per LED. out: linear LED drive values (0-255).
 inline void mapColors(const Rgb* raw, size_t n, const Colour& s, Rgbw* out) {
   const size_t group = s.group ? s.group : 1;

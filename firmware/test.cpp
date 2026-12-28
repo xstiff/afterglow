@@ -15,7 +15,22 @@ static bool versionsOk() {
   return true;
 }
 
+static bool ddpOk() {
+  static uint8_t rgb[MAX_LEDS * 3];
+  const uint8_t first[] = {0x40, 1, 1, 1, 0, 0, 0, 0, 0, 3, 1, 2, 3}, last[] = {0x41, 1, 1, 1, 0, 0, 0, 3, 0, 3, 4, 5, 6};
+  const uint8_t timed[] = {0x51, 1, 1, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 7, 8, 9};
+  const uint8_t edge[] = {0x41, 1, 1, 1, 0, 0, 7, 6, 0, 3, 9, 9, 9};  // starts at 1798 of 1800
+  if (readDdp(first, sizeof first, rgb) != 0 || readDdp(last, sizeof last, rgb) != 6 || rgb[0] != 1 || rgb[5] != 6) return false;
+  if (readDdp(timed, sizeof timed, rgb) != 3 || rgb[0] != 7) return false;
+  if (readDdp(edge, sizeof edge, rgb) != MAX_LEDS * 3) return false;
+  uint8_t bad[13];
+  const struct { int at; uint8_t value; } wrong[] = {{0, 0x81}, {0, 0x43}, {3, 250}, {4, 255}, {5, 1}, {8, 1}, {9, 4}};
+  for (const auto& w : wrong) { memcpy(bad, last, sizeof bad); bad[w.at] = w.value; if (readDdp(bad, sizeof bad, rgb)) return false; }
+  return !readDdp(last, 9, rgb) && !readDdp(timed, 12, rgb) && !readDdp(nullptr, 0, rgb);
+}
+
 int main() {
+  if (!ddpOk()) { fprintf(stderr, "add-on colours are read wrong\n"); return 1; }
   if (!versionsOk()) { fprintf(stderr, "version order is wrong\n"); return 1; }
   static Spot spots[MAX_LEDS];
   static Rgb raw[MAX_LEDS];
