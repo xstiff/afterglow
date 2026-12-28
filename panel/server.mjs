@@ -1,5 +1,5 @@
-// Afterglow: ambilight panel. Speaks enough of the WebSocket protocol for the
-// HyperTizen TV service to stream to it. No dependencies: node panel/server.mjs
+// Afterglow: ambilight panel. Speaks enough of the WebSocket protocol of the
+// HyperTizen TV service for it to stream here. No dependencies: node panel/server.mjs
 import dgram from 'node:dgram';
 import http from 'node:http';
 import { isIPv4 } from 'node:net';

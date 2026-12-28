@@ -87,12 +87,15 @@ have LEDs and reads only those.
   talks to the ESP32 and the settings screen.
 - The TV reads only a few points at a time (2 on an S85F) and needs a pause after each move, so the service sends after every step.
   On an S85F that gives about 60 updates a second, and each of the 6 points along the bottom is new about 20 times a second.
+- The app is built for .NET API level 9, which is Tizen 6.5, the system of the 2022 TVs. `Screen.cs` tries the three names the
+  picture functions have on different TVs. The S85F uses `ppi_ve_`.
 - Samsung's screen saver is an app of its own. While it is in the foreground the service sends nothing, unless that is switched on.
 - `tv/app/TestPicture.cs` decides what the test pictures show and whether the colours fit, `TestScreen.cs` draws them.
 - `tv/app` is the settings screen. Building it packages both. They share a package because Tizen 9 does not let one package
   start another's service.
 - `site/tv.html` explains the install to beginners. `site/pictures` draws its moving pictures. When a screen of the TV app changes,
   change it there too and run `node shoot.mjs` and `python3 make.py`.
+- The pictures in `README.md` come from `site/pictures/readme.html`: `node shoot.mjs readme.html`, then `python3 make.py webp`.
 - `site/publish.sh` builds the TV app too, so it needs the .NET SDK, in `PATH` or `DOTNET_ROOT`.
 - `tv/test` checks everything that does not need a TV. Add your ESP32's address to also send it a moving pattern.
 - The version is in `tv/Directory.Build.props` and `tv/app/tizen-manifest.xml`.
