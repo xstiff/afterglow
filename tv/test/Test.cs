@@ -98,6 +98,8 @@ static class Check
         That(menu.Press("Return") == "send=0" && !menu.Send, "send tick box");
 
         menu.Press("Down");
+        That(!menu.Saver && menu.Press("Return") == "screensaver=1" && menu.Press("Return") == "screensaver=0", "screen saver tick box starts off");
+        menu.Press("Down");
         That(menu.Press("Return") == "" && menu.Testing && menu.Picture == 0, "opens the test pictures");
         That(menu.Press("Left") == "" && menu.Picture == TestPicture.Count - 1 && menu.Press("Return") == "" && menu.Picture == 0, "left and OK go round");
         That(menu.Press("XF86Back") == "" && !menu.Testing && menu.Press("XF86Back") == null, "back closes the picture, then leaves");
@@ -146,6 +148,7 @@ static class Check
         That(Signs(Link.Health("10.0.0.2", true, true, true, live.Replace("\"tv\"", "\"none\""))) == "+++-+", "health when colours are lost");
         That(Signs(Link.Health("10.0.0.2", true, true, false, live.Replace("\"tv\"", "\"none\"").Replace("true", "false"))) == "++-?-", "health without picture and pin");
         That(Signs(Link.Health("10.0.0.2", false, true, false, live)) == "++??+", "health with sending off");
+        That(Signs(Link.Health("10.0.0.2", true, true, false, live.Replace("\"tv\"", "\"none\""), true)) == "++??+", "health during the screen saver");
 
         // The service, talking to its settings screen
         var saved = new System.Collections.Generic.Dictionary<string, string>();
@@ -164,16 +167,26 @@ static class Check
             IPEndPoint from = null;
             return Encoding.UTF8.GetString(udp.Receive(ref from)).Split('\n');
         }
-        That(string.Join("|", Ask("").Take(4)) == Link.Version + "||1|1" && Ask("").Length == 9, "first answer");
-        foreach (string bad in new[] { "address=8.8.8.8", "send=2", "other=1", "=", "address=" }) Ask(bad);
+        That(string.Join("|", Ask("").Take(5)) == Link.Version + "||1|1|0" && Ask("").Length == 10, "first answer");
+        foreach (string bad in new[] { "address=8.8.8.8", "send=2", "screensaver=2", "other=1", "=", "address=" }) Ask(bad);
         That(saved.Count == 0, "refuses bad settings");
         That(Ask("autostart=0")[2] == "0" && !link.Autostart && alarms == 1 && saved["autostart"] == "0", "turns autostart off");
+        // Nothing is sent during the screen saver, unless that is switched on
+        Ask("address=10.255.255.1");
+        async Task<bool> Reads() { await Task.Delay(700); int before = screen.Reads; await Task.Delay(300); return screen.Reads > before; }
+        That(await Reads(), "sends normally");
+        link.ScreenSaver = true;
+        That(!await Reads(), "nothing during the screen saver");
+        That(Ask("screensaver=1")[4] == "1" && saved["screensaver"] == "1" && await Reads(), "sends the screen saver when switched on");
+        Ask("screensaver=0");
+        link.ScreenSaver = false;
+        That(await Reads(), "comes back afterwards");
         if (args.Length > 0)
         {
             double t = 0;
             screen.Slots = 8;
             screen.Colour = (x, y) => { t += .002; return new[] { (byte)(127 + 127 * Math.Sin(t + x * 4)), (byte)60, (byte)(x * 255) }; };
-            void Print(string title) => Console.WriteLine(title + "\n  " + string.Join("\n  ", Ask("").Skip(4)));
+            void Print(string title) => Console.WriteLine(title + "\n  " + string.Join("\n  ", Ask("").Skip(5)));
             Ask("address=" + args[0]);
             Print("Just set");
             await Task.Delay(6000);

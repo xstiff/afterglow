@@ -5,7 +5,7 @@ namespace Afterglow
     /// <summary>What the remote's keys do on the settings screen, without any drawing.</summary>
     public sealed class Menu
     {
-        public const int AddressRow = 0, AutostartRow = 1, SendRow = 2, TestRow = 3;
+        public const int AddressRow = 0, AutostartRow = 1, SendRow = 2, SaverRow = 3, TestRow = 4;
 
         readonly int[] parts = new int[4];
         int[] before;
@@ -16,6 +16,7 @@ namespace Afterglow
         public int Part { get; private set; } = 3;
         public bool Autostart { get; set; } = true;
         public bool Send { get; set; } = true;
+        public bool Saver { get; set; }  // send colours during the screen saver too
         public bool Testing { get; private set; }  // a test picture covers the screen
         public int Picture { get; private set; }
 
@@ -46,6 +47,7 @@ namespace Afterglow
                 case "Return":
                     if (Row == AddressRow) { Edit(); return ""; }
                     if (Row == AutostartRow) { Autostart = !Autostart; return "autostart=" + (Autostart ? "1" : "0"); }
+                    if (Row == SaverRow) { Saver = !Saver; return "screensaver=" + (Saver ? "1" : "0"); }
                     if (Row == TestRow) { Testing = true; return ""; }
                     Send = !Send;
                     return "send=" + (Send ? "1" : "0");

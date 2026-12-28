@@ -11,7 +11,7 @@ using Tizen.NUI.BaseComponents;
 
 namespace Afterglow
 {
-    /// <summary>The settings screen: the ESP32's address, two tick boxes, a health check and test pictures. The service does the work.</summary>
+    /// <summary>The settings screen: the ESP32's address, three tick boxes, a health check and test pictures. The service does the work.</summary>
     class Program : NUIApplication
     {
         const string Service = "io.github.xstiff.afterglow.service";
@@ -21,7 +21,7 @@ namespace Afterglow
 
         readonly Menu menu = new Menu();
         readonly Queue<string> changes = new Queue<string>();  // each is sent until the service answers
-        readonly View[] rows = new View[4], parts = new View[4], ticks = new View[2], dots = new View[5];
+        readonly View[] rows = new View[5], parts = new View[4], ticks = new View[3], dots = new View[5];
         readonly TextLabel[] numbers = new TextLabel[4], checks = new TextLabel[5];
         TextLabel summary, hint, version;
         UdpClient udp;
@@ -50,20 +50,20 @@ namespace Afterglow
                 parts[i] = Box(null, 180 + i * 200, 375, 180, 105, Card);
                 numbers[i] = Text("", 56, 180 + i * 200, 375, 180, Ink, 105, HorizontalAlignment.Center);
             }
-            string[] names = { "Start with the TV", "Send colours" };
-            for (int i = 0; i < 2; i++)
+            string[] names = { "Start with the TV", "Send colours", "Screen saver colours" };
+            for (int i = 0; i < 3; i++)
             {
-                int y = 540 + i * 120;
-                rows[i + 1] = Box(null, 140, y, 860, 100, Card);
-                Box(null, 180, y + 28, 44, 44, Muted);
-                Box(null, 184, y + 32, 36, 36, Card);
-                ticks[i] = Box(null, 190, y + 38, 24, 24, Good);
-                Text(names[i], 34, 260, y, 700, Ink, 100);
+                int y = 524 + i * 106;
+                rows[i + 1] = Box(null, 140, y, 860, 94, Card);
+                Box(null, 180, y + 25, 44, 44, Muted);
+                Box(null, 184, y + 29, 36, 36, Card);
+                ticks[i] = Box(null, 190, y + 35, 24, 24, Good);
+                Text(names[i], 34, 260, y, 700, Ink, 94);
             }
 
-            rows[Menu.TestRow] = Box(null, 140, 780, 860, 100, Card);
-            Text("Test pictures", 34, 260, 780, 700, Ink, 100);
-            Text("▶", 30, 194, 780, 60, Good, 100);
+            rows[Menu.TestRow] = Box(null, 140, 842, 860, 94, Card);
+            Text("Test pictures", 34, 260, 842, 700, Ink, 94);
+            Text("▶", 30, 194, 842, 60, Good, 94);
 
             Text("Health check", 34, 1100, 220, 700, Muted);
             Box(null, 1100, 280, 680, 480, Card);
@@ -74,13 +74,13 @@ namespace Afterglow
                 dots[i].CornerRadius = 10 * unit;
                 checks[i] = Text("", 28, 1180, 371 + i * 72, 580, Ink, 72);
             }
-            hint = Text("", 28, 140, 885, 860, Ink, 85);
+            hint = Text("", 28, 140, 942, 860, Ink, 80);
 
             Box(null, 1100, 790, 680, 230, Card);
             Picture("help.png", 1120, 810, 190);  // opens guide.html#help on the install page
             Text("Guides and troubleshooting", 34, 1340, 815, 430, Ink, 90);
             Text("Scan with your phone, or open xstiff.github.io/afterglow", 28, 1340, 905, 430, Muted, 90);
-            version = Text($"App {Link.Version}", 26, 140, 970, 860, Muted);
+            version = Text($"App {Link.Version}", 26, 140, 1024, 860, Muted);
 
             test = new TestScreen(window, unit, Current.DirectoryInfo.SharedResource);
             menu.Address = Guess();
@@ -146,7 +146,7 @@ namespace Afterglow
                 {
                     IPEndPoint from = null;
                     string[] answer = Encoding.UTF8.GetString(udp.Receive(ref from)).Split('\n');
-                    if (answer.Length < 9) continue;
+                    if (answer.Length < 10) continue;
                     silent = 0;
                     Take(answer);
                 }
@@ -162,20 +162,21 @@ namespace Afterglow
             }
         }
 
-        // version, address, autostart, send, then the five health checks
+        // version, address, autostart, send, screen saver, then the five health checks
         void Take(string[] answer)
         {
             string now = changes.Count > 0 ? changes.Peek() : "";
-            if (now == "address=" + answer[1] || now == "autostart=" + answer[2] || now == "send=" + answer[3]) changes.Dequeue();
+            if (now == "address=" + answer[1] || now == "autostart=" + answer[2] || now == "send=" + answer[3] || now == "screensaver=" + answer[4]) changes.Dequeue();
             if (changes.Count == 0)
             {
                 menu.Autostart = answer[2] == "1";
                 menu.Send = answer[3] == "1";
+                menu.Saver = answer[4] == "1";
                 if (!menu.Editing && answer[1] != "") menu.Address = answer[1];
                 if (!loaded && answer[1] == "") menu.Edit();  // the first start
                 loaded = true;
             }
-            string[] health = answer.Skip(4).Take(5).ToArray();
+            string[] health = answer.Skip(5).Take(5).ToArray();
             for (int i = 0; i < 5; i++) Show(i, health[i]);
             summary.Text = health.All(h => h[0] == '+') ? "Everything works" : health.Any(h => h[0] == '-') ? "Not working yet" : "Checking…";
             if (!menu.Send) summary.Text = "Sending is off";
@@ -211,7 +212,7 @@ namespace Afterglow
         void Draw()
         {
             if (menu.Testing) test.Show(menu.Picture, menu.Address); else test.Hide();
-            for (int i = 0; i < 4; i++) rows[i].BackgroundColor = i == menu.Row && !menu.Editing ? Accent : Card;
+            for (int i = 0; i < 5; i++) rows[i].BackgroundColor = i == menu.Row && !menu.Editing ? Accent : Card;
             for (int i = 0; i < 4; i++)
             {
                 numbers[i].Text = menu[i].ToString();
@@ -219,9 +220,11 @@ namespace Afterglow
             }
             if (menu.Autostart) ticks[0].Show(); else ticks[0].Hide();
             if (menu.Send) ticks[1].Show(); else ticks[1].Hide();
+            if (menu.Saver) ticks[2].Show(); else ticks[2].Hide();
             hint.Text = menu.Editing ? "Left and right choose a number, up and down change it. OK saves, Back cancels."
                 : menu.Row == Menu.AddressRow ? "Press OK to change the address."
                 : menu.Row == Menu.AutostartRow ? "Press OK to change. When on, Afterglow comes back by itself after the TV restarts. This can take a few minutes."
+                : menu.Row == Menu.SaverRow ? "Press OK to change. When off, the LEDs go dark while the TV shows its screen saver."
                 : menu.Row == Menu.TestRow ? "Press OK to fill the screen with a test picture and see whether the LEDs follow."
                 : "Press OK to change. When off, the TV sends nothing and the LEDs go dark.";
         }

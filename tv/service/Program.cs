@@ -8,6 +8,7 @@ namespace Afterglow
 {
     class Program : ServiceApplication
     {
+        const string ScreenSaver = "com.samsung.tv.glscreensaver-launcher";  // Samsung's own app, seen on an S85F
         const string Id = "io.github.xstiff.afterglow.service";
 
         readonly CancellationTokenSource stop = new CancellationTokenSource();
@@ -27,6 +28,7 @@ namespace Afterglow
             });
             link.AutostartChanged += () => Guard("alarm", SetAlarm);
             Guard("alarm", SetAlarm);
+            Task.Run(WatchScreenSaver);
             Task.Run(async () =>
             {
                 try { await link.Run(stop.Token).ConfigureAwait(false); }
@@ -36,6 +38,21 @@ namespace Afterglow
                     Exit();  // the alarm or the settings screen starts it again
                 }
             });
+        }
+
+        async Task WatchScreenSaver()
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                bool on = false;
+                try
+                {
+                    using (var app = new ApplicationRunningContext(ScreenSaver)) on = app.State == ApplicationRunningContext.AppState.Foreground;
+                }
+                catch (Exception) { }  // it is not running
+                link.ScreenSaver = on;
+                await Task.Delay(500).ConfigureAwait(false);
+            }
         }
 
         // The size and limits can change with the picture, so look again every few seconds.

@@ -22,7 +22,7 @@ namespace Afterglow
         readonly Action<string, string> save;
         readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
         volatile string address, info = "";  // info: what the ESP32 last said about itself, empty for no answer
-        volatile bool paused, send, autostart, asked, screenFound;
+        volatile bool paused, screenSaver, send, autostart, sendSaver, asked, screenFound;
         volatile bool[] sides = { false, false, true, false };
 
         /// <param name="load">Reads a saved setting, null when it was never saved.</param>
@@ -33,10 +33,16 @@ namespace Afterglow
             address = IsLocal(load("address")) ? load("address") : "";
             send = load("send") != "0";
             autostart = load("autostart") != "0";
+            sendSaver = load("screensaver") == "1";
         }
 
         /// <summary>Set while the TV is off. The ESP32 turns the LEDs off by itself after two seconds.</summary>
         public bool Paused { set => paused = value; }
+
+        /// <summary>Set while the TV shows its screen saver. Nothing is sent then, unless that is switched on.</summary>
+        public bool ScreenSaver { set => screenSaver = value; }
+
+        bool Resting => screenSaver && !sendSaver;
 
         public bool Autostart => autostart;
         public event Action AutostartChanged;
@@ -69,8 +75,9 @@ namespace Afterglow
         /// <summary>
         /// The whole way from the picture to the LEDs, in order. Each starts with + for good, - for a
         /// problem, or ? for not known yet. info is the ESP32's own report, empty when it does not answer.
+        /// resting: the screen saver is on and its colours are not wanted.
         /// </summary>
-        public static string[] Health(string address, bool send, bool asked, bool screenFound, string info)
+        public static string[] Health(string address, bool send, bool asked, bool screenFound, string info, bool resting = false)
         {
             var lines = new List<string> { $"+TV service {Version} is running" };
             if (address == "")
@@ -84,10 +91,11 @@ namespace Afterglow
 
             bool answers = info != "";
             lines.Add(answers ? $"+ESP32 answers, version {Find(info, "version", "\"([^\"]*)\"")}" : asked ? $"-Nothing answers at {address}" : "?Looking for the ESP32");
-            lines.Add(!send ? "?TV picture not in use, sending is off" : screenFound ? "+TV picture can be read" : !asked ? "?Checking the TV picture" : "-TV picture cannot be read right now");
+            lines.Add(!send ? "?TV picture not in use, sending is off" : resting ? "?TV picture not in use, screen saver is on" : screenFound ? "+TV picture can be read" : !asked ? "?Checking the TV picture" : "-TV picture cannot be read right now");
 
             string source = Find(info, "source", "\"([^\"]*)\""), rate = Find(info, "tvFps", "(\\d+)");
             lines.Add(!send ? "?Sending colours is off"
+                : resting ? "?Paused during the screen saver"
                 : !answers ? "?Colours not checked yet"
                 : source == "tv" && rate != "0" ? $"+Colours arrive, {rate} a second"
                 : source == "panel" ? "?The Afterglow panel is controlling the LEDs"
@@ -111,7 +119,7 @@ namespace Afterglow
                     IScreen screen = null;
                     try
                     {
-                        screen = paused || !send || to == "" ? null : findScreen();
+                        screen = paused || Resting || !send || to == "" ? null : findScreen();
                         screenFound = screen != null;
                         if (screen != null)
                         {
@@ -169,8 +177,8 @@ namespace Afterglow
                     {
                         UdpReceiveResult got = await udp.ReceiveAsync().ConfigureAwait(false);
                         Change(Encoding.ASCII.GetString(got.Buffer));
-                        string answer = string.Join("\n", new[] { Version, address, autostart ? "1" : "0", send ? "1" : "0" }
-                            .Concat(Health(address, send, asked, screenFound, info)));
+                        string answer = string.Join("\n", new[] { Version, address, autostart ? "1" : "0", send ? "1" : "0", sendSaver ? "1" : "0" }
+                            .Concat(Health(address, send, asked, screenFound, info, Resting)));
                         byte[] bytes = Encoding.UTF8.GetBytes(answer);
                         await udp.SendAsync(bytes, bytes.Length, got.RemoteEndPoint).ConfigureAwait(false);
                     }
@@ -198,6 +206,7 @@ namespace Afterglow
                 address = value;
             }
             else if (name == "send" && (on || value == "0")) send = on;
+            else if (name == "screensaver" && (on || value == "0")) sendSaver = on;
             else if (name == "autostart" && (on || value == "0"))
             {
                 autostart = on;
