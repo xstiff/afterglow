@@ -120,10 +120,11 @@ This checks that every entry has the right parts. Then build and flash the firmw
 
 ## How it is stored
 
-`addons` has the settings of each add-on that was added, and `addon` is the id of the one that is on, or empty:
+`addons` has the settings of each add-on that was added, and `mode` is what lights the strip: `tv`, `light`, `off`, or the id
+of an add-on:
 
 ```json
-{ "addon": "ledfx", "addons": { "ledfx": { "address": "192.168.1.60" } } }
+{ "mode": "ledfx", "addons": { "ledfx": { "address": "192.168.1.60" } } }
 ```
 
-`/api/info` on the board has `source` (`tv`, `addon`, `panel` or `none`) and `addonSending`, which is true while colours arrive.
+`/api/info` on the board has `source` (`tv`, `addon`, `light`, `off`, `panel` or `none`) and `addonSending`, which is true while colours arrive.

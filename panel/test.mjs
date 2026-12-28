@@ -1,12 +1,16 @@
 // node panel/test.mjs
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ADDONS, isAddress } from './addons.mjs';
 import { mapColors, smooth, toScreen, ledPositions, sideOrder, chooseCorner, chooseDirection, limitPower, HARDWARE, DEFAULTS, LAYOUT } from './leds.mjs';
+
+// The Home Assistant card has its own copy of leds.mjs
+assert.equal(readFileSync(new URL('../custom_components/afterglow/card/leds.mjs', import.meta.url), 'utf8'), readFileSync(new URL('./leds.mjs', import.meta.url), 'utf8'), 'copy panel/leds.mjs to the Home Assistant card');
 
 // Add-ons: every entry has the parts docs/ADDONS.md asks for
 const text = v => typeof v === 'string' && v.trim() === v && v.length > 0;
@@ -15,6 +19,7 @@ for (const a of ADDONS) {
   const known = ['id', 'name', 'about', 'site', 'fields', 'open', 'connect', 'controls', 'waiting'];
   for (const key of Object.keys(a)) assert.ok(known.includes(key), `${a.id}: unknown part "${key}"`);
   assert.match(a.id, /^[a-z][a-z0-9-]{0,30}$/, `${a.id}: id`);
+  assert.ok(!['tv', 'light', 'off', 'none', 'panel', 'addon', 'waiting'].includes(a.id), `${a.id}: this id has another meaning`);
   for (const key of ['name', 'about', 'waiting']) assert.ok(text(a[key]), `${a.id}: ${key} is missing`);
   if (a.site !== undefined) assert.match(a.site, /^https:\/\//, `${a.id}: site`);
   assert.ok(Array.isArray(a.fields), `${a.id}: fields must be a list`);

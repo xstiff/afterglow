@@ -41,6 +41,7 @@ struct Strip {
   char order[4] = "GRB";    // order the chip expects its colours in
   float channelMa = 20;     // current of one fully lit colour channel
   float limitMa = 850;      // most the whole strip may draw
+  float volts = 5;
 };
 
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -106,6 +107,31 @@ inline size_t readDdp(const uint8_t* p, size_t size, uint8_t* rgb) {
   const size_t room = MAX_LEDS * 3 - at, used = length < room ? length : room;
   memcpy(rgb + at, p + header, used);
   return p[0] & 0x01 ? at + used : 0;
+}
+
+// Light mode: a colour or pattern the board makes by itself.
+constexpr const char* EFFECTS[] = {"solid", "rainbow", "breathing", "wave", "candle"};
+struct Light {
+  int effect = 0;                       // index in EFFECTS
+  float colour[3] = {255, 180, 100};    // not used by rainbow
+  float brightness = 60, speed = 50;    // 0-100, 1-100
+};
+
+// The colour of LED i of n at t seconds
+inline Rgb lightColour(const Light& l, double t, size_t i, size_t n) {
+  const double pos = n ? double(i) / n : 0, turn = t * l.speed / 50, tau = 6.283185307179586;
+  Rgb c;
+  if (l.effect == 1) {
+    const double hue = fmod(pos + turn * .1, 1) * 6;
+    for (int k = 0; k < 3; k++) c.v[k] = 255 * clampf(float(fabs(fmod(hue + (k == 0 ? 0 : k == 1 ? 4 : 2), 6) - 3) - 1), 0, 1);
+    return c;
+  }
+  double level = 1;
+  if (l.effect == 2) level = .1 + .45 * (1 - cos(tau * fmod(turn * .2, 1)));
+  if (l.effect == 3) level = .1 + .45 * (1 + cos(tau * fmod(pos * 2 - turn * .25, 1)));
+  if (l.effect == 4) level = .7 + .1 * sin(tau * fmod(turn * 1.3 + i * .37, 1)) + .1 * sin(tau * fmod(turn * 2.9 + i * .71, 1)) + .1 * sin(tau * fmod(turn * .7, 1));
+  for (int k = 0; k < 3; k++) c.v[k] = l.colour[k] * float(level);
+  return c;
 }
 
 // raw: one screen colour (0-255) per LED. out: linear LED drive values (0-255).

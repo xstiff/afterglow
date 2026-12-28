@@ -137,7 +137,7 @@ body:not(.need-wifi)[data-page=strip] main { grid-template-columns: minmax(0, 5f
 body:not(.need-wifi)[data-page=strip] #cards { display: block; columns: 2 300px; column-gap: 16px; }
 body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; margin-bottom: 16px; }
 .need-wifi nav { display: none; }
-.sources label[hidden], #addonCard[hidden] { display: none; }
+.sources label[hidden], #addonCard[hidden], #lightCard[hidden] { display: none; }
 .addonColor { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 .addonColor input { width: 48px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
 #addonControls summary { cursor: pointer; font-size: 13px; color: var(--muted); margin: 4px 0 10px; }
@@ -184,7 +184,7 @@ body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; marg
         <div><dt>TV frames</dt><dd id="fps"></dd></div>
         <div><dt>Longest gap</dt><dd id="gap"></dd></div>
         <div><dt>Frame size</dt><dd id="size"></dd></div>
-        <div><dt>Estimated strip current</dt><dd id="amps"></dd></div>
+        <div><dt>Estimated strip power</dt><dd id="amps"></dd></div>
       </dl>
     </section>
     <section class="card" data-on="lights" id="logCard" hidden>
@@ -228,6 +228,10 @@ body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; marg
       <p class="hint" style="margin: 0 0 12px">These light the strip from this page, so keep it open and visible. To go back, choose TV or an add-on at the top.</p>
       <div id="patterns" class="sources" role="radiogroup" aria-label="Test patterns"></div>
       <p class="hint">LED finder lights one LED, the one selected under LED strip. Side check shows each side in its own colour, with the last LED in green.</p>
+    </section>
+    <section class="card on-board-only" data-on="lights" id="lightCard" hidden>
+      <h2>Light</h2>
+      <div id="lightControls"></div>
     </section>
     <section class="card on-board-only" data-on="lights" id="addonCard" hidden>
       <h2 id="addonTitle"></h2>
@@ -304,7 +308,8 @@ let board = await getJson('/api/info');
 const onBoard = board !== null;
 document.body.classList.toggle('on-board', onBoard);
 const stored = onBoard ? await getJson('/api/settings') ?? {} : {};
-let settings = onBoard ? { ...DEFAULTS, ...LAYOUT, ...HARDWARE, ...stored } : load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
+const fromBoard = saved => { const { addon, ...rest } = saved; return { ...DEFAULTS, ...LAYOUT, ...HARDWARE, mode: addon || 'tv', light: board.light, ...rest }; }; // addon: its name in 0.3.0-beta.1
+let settings = onBoard ? fromBoard(stored) : load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
 const view = load('view', { source: onBoard ? 'tv' : 'scene', tvIp: '', wledIp: '', led: 41 });
 const spaced = name => name.replace('-', ' ');
 let tour = null; // guided setup in progress; its layout is only stored when it is finished
@@ -370,18 +375,24 @@ const sources = {
   finder: ['LED finder', () => () => BLACK],
   layout: ['Side check', () => () => BLACK],
 };
-// On the board these are one switch: whatever is chosen lights the strip. TV and the add-ons keep working
+// On the board these are one switch: whatever is chosen lights the strip. TV, add-ons, Light and Off keep working
 // with this page closed. The others are sent from here, so the strip goes back to them when it closes.
-if (onBoard) for (const a of ADDONS) sources[`addon:${a.id}`] = [a.name, sources.tv[1]];
-const isLive = () => view.source === 'tv' || view.source.startsWith('addon:');
+if (onBoard) {
+  for (const a of ADDONS) sources[`addon:${a.id}`] = [a.name, sources.tv[1]];
+  sources.light = ['Light', sources.tv[1]];
+  sources.off = ['Off', () => () => BLACK];
+}
+const isMode = id => ['tv', 'light', 'off'].includes(id) || id.startsWith('addon:');
+const isLive = () => isMode(view.source);
 if (onBoard) view.source = 'tv'; // opening the page changes nothing; showAddons picks the add-on that is on
-const order = Object.entries(sources).sort(([a], [b]) => b.startsWith('addon:') - a.startsWith('addon:')).sort(([a], [b]) => (b === 'tv') - (a === 'tv'));
+const rank = id => id === 'tv' ? 0 : id.startsWith('addon:') ? 1 : isMode(id) ? 2 : 3;
+const order = Object.entries(sources).sort(([a], [b]) => rank(a) - rank(b));
 for (const [id, [name]] of order) {
   const label = document.createElement('label');
   const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'source', value: id, checked: id === view.source });
   input.onchange = () => { view.source = id; if (onBoard && isLive()) return chooseLive(id); save(); if (onBoard) { setSending(true); showAddons(); } };
   label.append(input, name);
-  $(onBoard && id !== 'tv' && !id.startsWith('addon:') ? 'patterns' : 'sources').append(label);
+  $(onBoard && !isMode(id) ? 'patterns' : 'sources').append(label);
 }
 
 // --- Tabs ---
@@ -704,9 +715,9 @@ async function pollFrame() {
   } catch { edges = addonLeds = null; }
   setTimeout(pollFrame, wait);
 }
-// --- Add-ons. settings.addons holds the ones that were added, settings.addon the one that is on. ---
+// --- Add-ons. settings.addons holds the ones that were added, settings.mode is the id of the one that is on. ---
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-const addonName = () => onBoard && board.source === 'addon' ? ADDONS.find(a => a.id === settings.addon)?.name ?? 'an add-on' : '';
+const addonName = () => onBoard && board.source === 'addon' ? ADDONS.find(a => a.id === settings.mode)?.name ?? 'an add-on' : '';
 const addonViews = ADDONS.map(addon => {
   const v = { addon, note: '', busy: false };
   v.status = element('p', { className: 'hint' });
@@ -717,7 +728,7 @@ const addonViews = ADDONS.map(addon => {
   v.remove = button('Remove', () => {
     const { [addon.id]: _, ...rest } = settings.addons ?? {};
     settings.addons = rest;
-    if (settings.addon === addon.id) settings.addon = '';
+    if (settings.mode === addon.id) settings.mode = 'tv';
     v.editing = false; v.note = '';
     save(); showAddons();
   });
@@ -737,7 +748,7 @@ const addonViews = ADDONS.map(addon => {
   return v;
 });
 $('addons').append(...addonViews.map(v => v.box));
-const addonOn = () => addonViews.find(v => v.addon.id === settings.addon);
+const addonOn = () => addonViews.find(v => v.addon.id === settings.mode);
 const strip = () => ({ address: board.wifi.address ?? location.hostname, port: board.ddpPort, leds: leds.length });
 function connect(v) {
   v.leds = leds.length;
@@ -755,7 +766,7 @@ function chooseLive(id) {
   const v = addonViews.find(v => `addon:${v.addon.id}` === id);
   for (const other of addonViews) other.note = '';
   if (v) return turnOn(v);
-  settings.addon = '';
+  settings.mode = id;
   setSending(false);
   save(); showAddons();
 }
@@ -766,19 +777,18 @@ async function turnOn(v) {
   showAddons();
   try {
     await connect(v);
-    settings.addon = v.addon.id; // only one can light the strip at a time
+    settings.mode = v.addon.id; // only one can light the strip at a time
     v.started = performance.now();
     v.controls = null;
   } catch (e) { v.note = e.message; }
   v.busy = false;
-  if (!settings.addon) view.source = 'tv'; // it did not work: the lights still follow the TV
   save(); showAddons();
 }
 // Another open panel changed something.
 async function catchUp() {
   const now = await getJson('/api/settings');
   if (!now || !Object.keys(now).length || tour || saveTimer) return;
-  settings = { ...DEFAULTS, ...LAYOUT, ...HARDWARE, ...now };
+  settings = fromBoard(now);
   refresh.forEach(f => f()); showStrip(); layoutChanged();
 }
 // --- Controls an add-on offers ---
@@ -812,6 +822,22 @@ function controlRow(v, c) {
   input.onchange = () => send(input.valueAsNumber);
   return element('div', { className: 'row', title: c.hint ?? '' }, element('label', { textContent: c.label, htmlFor: input.id }), value, input);
 }
+// The board's own light. Redrawn when something else changed it, for example Home Assistant.
+let lightDrawn = '';
+function showLight() {
+  const light = settings.light, now = JSON.stringify(light);
+  if (now === lightDrawn || $('lightControls').contains(document.activeElement)) return;
+  lightDrawn = now;
+  const set = key => value => { settings.light = { ...settings.light, [key]: value }; lightDrawn = JSON.stringify(settings.light); save(); };
+  const names = { solid: 'Solid colour', rainbow: 'Rainbow', breathing: 'Breathing', wave: 'Wave', candle: 'Candle' };
+  const hex = '#' + light.color.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+  $('lightControls').replaceChildren(...[
+    { id: 'effect', label: 'Pattern', type: 'choice', value: light.effect, options: board.effects.map(e => [e, names[e] ?? e]), set: set('effect') },
+    { id: 'color', label: 'Colour, not used by Rainbow', type: 'color', value: hex, set: v => set('color')([1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16))) },
+    { id: 'light-brightness', label: 'Brightness', type: 'range', min: 0, max: 100, step: 1, unit: '%', value: light.brightness, set: set('brightness') },
+    { id: 'speed', label: 'Pattern speed', type: 'range', min: 1, max: 100, step: 1, value: light.speed, set: set('speed') },
+  ].map(c => controlRow({}, c)));
+}
 async function loadControls(v) {
   if (!v.addon.controls) return;
   const asked = v.asked = {};
@@ -826,7 +852,7 @@ async function loadControls(v) {
 function showAddons() {
   const on = addonOn(), shown = addonViews.find(v => v.busy) ?? on ?? addonViews.find(v => v.note && settings.addons?.[v.addon.id]);
   // The buttons at the top show what lights the strip, also when another panel changed it.
-  if (isLive() && !addonViews.some(v => v.busy)) view.source = on ? `addon:${on.addon.id}` : 'tv';
+  if (isLive() && !addonViews.some(v => v.busy)) view.source = on ? `addon:${on.addon.id}` : settings.mode;
   for (const v of addonViews) {
     const { addon } = v, saved = settings.addons?.[addon.id];
     v.leds ??= leds.length;
@@ -844,7 +870,10 @@ function showAddons() {
   const radio = sourceButton(view.source);
   if (radio && !radio.checked) radio.checked = true;
   $('addonCard').hidden = !shown;
-  document.body.classList.toggle('solo', !shown);
+  const light = settings.mode === 'light';
+  $('lightCard').hidden = !light;
+  if (light) showLight();
+  document.body.classList.toggle('solo', !shown && !light);
   if (shown) {
     const { addon } = shown, saved = settings.addons?.[addon.id];
     const waiting = shown === on && !sending && !board.addonSending && performance.now() - (shown.started ?? 0) > 4000;
@@ -1023,7 +1052,7 @@ async function checkStrip(asked = false) {
     if (settings.pin === null) return say('Choose the data pin first, under Configuration.', 'bad');
     if (!board.output) return say(`GPIO ${settings.pin} is not sending yet. If this stays, choose another pin.`, 'bad');
     if (sending && sendFailed) return say('Sending failed.', 'bad');
-    return say(sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]} on GPIO ${settings.pin}. Keep this page open and visible.` : `Working on GPIO ${settings.pin}. The strip follows ${addonName() || 'the TV'}.`, 'ok');
+    return say(sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]} on GPIO ${settings.pin}. Keep this page open and visible.` : `Working on GPIO ${settings.pin}. ${{ light: 'The strip is used as a light.', off: 'The lights are off.' }[settings.mode] ?? `The strip follows ${addonName() || 'the TV'}.`}`, 'ok');
   }
   if (asked) { say(`Checking ${view.wledIp}…`); health = null; showHealth(); }
   else if (!sending) return say('Off. The strip is not being controlled from here.');
@@ -1349,18 +1378,18 @@ function setText(id, text) { if ($(id).textContent !== text) $(id).textContent =
 function drawReadouts(now) {
   frames = frames.filter(t => now - t < 2000);
   const live = frames.length > 0;
-  setText('status', !serverUp ? (onBoard ? 'Afterglow is not answering' : 'Panel server offline') : onBoard && board.source === 'panel' ? (sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]}` : 'Another open panel controls the lights') : addonName() ? `Following ${addonName()}` : (onBoard ? connected.length : live) ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
-  $('status').classList.toggle('live', serverUp && (onBoard ? board.source !== 'none' : live));
+  setText('status', !serverUp ? (onBoard ? 'Afterglow is not answering' : 'Panel server offline') : onBoard && board.source === 'panel' ? (sending ? `Showing ${tour ? 'guided setup' : sources[view.source][0]}` : 'Another open panel controls the lights') : onBoard && board.source === 'light' ? 'Light' : onBoard && board.source === 'off' ? 'Off' : addonName() ? `Following ${addonName()}` : (onBoard ? connected.length : live) ? `TV live from ${connected[0] ?? 'TV'}` : connected.length ? 'TV connected, no frames' : 'No TV connected');
+  $('status').classList.toggle('live', serverUp && (onBoard ? !['none', 'off'].includes(board.source) : live));
   setText('fps', onBoard ? (board.source === 'tv' ? `${board.tvFps} fps` : 'None') : live ? `${(frames.length / 2).toFixed(1)} fps` : 'None');
   let gap = 0;
   for (let i = 1; i < frames.length; i++) gap = Math.max(gap, frames[i] - frames[i - 1]);
   setText('gap', gap ? `${Math.round(gap)} ms` : '–');
   setText('size', live ? `${frameBytes} bytes` : '–');
-  setText('amps', `${(power.ma / 1000).toFixed(2)} of ${settings.limitMa / 1000} A${power.scale < 1 ? `, dimmed to ${Math.round(power.scale * 100)}%` : ''}`);
+  setText('amps', `${(power.ma / 1000 * STRIPS[settings.strip].volts).toFixed(1)} W, ${(power.ma / 1000).toFixed(2)} of ${settings.limitMa / 1000} A${power.scale < 1 ? `, dimmed to ${Math.round(power.scale * 100)}%` : ''}`);
   setText('ledOut', leds.length ? `${view.led} of ${leds.length}, ${leds[view.led - 1].side}` : 'No LEDs');
   setText('rawValue', raw[view.led - 1]?.map(Math.round).join(', ') ?? '–');
   setText('outValue', out[view.led - 1]?.map(Math.round).join(', ') ?? '–');
-  const waiting = !tour && isLive() && !live;
+  const waiting = !tour && isLive() && !live && !['light', 'off'].includes(view.source);
   $('empty').hidden = !waiting;
   if (waiting) setText('empty', view.source !== 'tv' ? `Waiting for colours from ${sources[view.source][0]}.` : connected.length ? 'The TV is connected but is not sending frames.' : `Waiting for the TV to connect to ${receiver || 'this panel'}.`);
 }
@@ -1373,9 +1402,10 @@ function tick(now) {
     glow = tourLight(now / 1000);
   } else if (!frozen || !glow) {
     sample = sources[view.source][1](now / 1000);
-    const addon = isLive() && addonLeds;
+    const addon = isLive() && view.source !== 'off' && addonLeds;
     raw = leds.map((p, i) => addon ? [0, 1, 2].map(k => addon[i * 3 + k] ?? 0) : sample(p.x, p.y));
-    let target = mapColors(raw, { ...settings, rgbw: settings.rgbw && STRIPS[settings.strip].white });
+    const as = view.source === 'light' ? { ...settings, brightness: settings.light.brightness, saturation: 100, blackLevel: 0, group: 1 } : settings;
+    let target = mapColors(raw, { ...as, rgbw: settings.rgbw && STRIPS[settings.strip].white });
     // These two light physical LEDs directly: brightness applies, other adjustments and smoothing do not.
     const direct = view.source === 'finder' || view.source === 'layout';
     if (view.source === 'finder') target = leds.map((_, i) => i === view.led - 1 ? marker(settings.brightness / 100) : [0, 0, 0, 0]);

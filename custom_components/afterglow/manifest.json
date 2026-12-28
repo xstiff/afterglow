@@ -1,0 +1,13 @@
+{
+  "domain": "afterglow",
+  "name": "Afterglow",
+  "codeowners": ["@xstiff"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "websocket_api"],
+  "dhcp": [{ "hostname": "afterglow*" }, { "registered_devices": true }],
+  "documentation": "https://github.com/xstiff/afterglow",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/xstiff/afterglow/issues",
+  "version": "0.1.0"
+}

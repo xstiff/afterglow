@@ -64,10 +64,10 @@ export function chooseCorner(layout, corner, clockwise) {
 
 // ma: current of one fully lit colour channel. wled: the type number WLED uses for it.
 export const STRIPS = {
-  'sk6812-rgbw': { name: 'SK6812 RGBW, 5 V', white: true, ma: 20, order: 'GRB', wled: 30 },
-  ws2812b: { name: 'WS2812B or SK6812 RGB, 5 V', white: false, ma: 20, order: 'GRB', wled: 22 },
-  ws2815: { name: 'WS2815, 12 V', white: false, ma: 12, order: 'GRB', wled: 22 },
-  ws2811: { name: 'WS2811, 12 V (three LEDs per chip)', white: false, ma: 20, order: 'RGB', wled: 22 },
+  'sk6812-rgbw': { name: 'SK6812 RGBW, 5 V', white: true, volts: 5, ma: 20, order: 'GRB', wled: 30 },
+  ws2812b: { name: 'WS2812B or SK6812 RGB, 5 V', white: false, volts: 5, ma: 20, order: 'GRB', wled: 22 },
+  ws2815: { name: 'WS2815, 12 V', white: false, volts: 12, ma: 12, order: 'GRB', wled: 22 },
+  ws2811: { name: 'WS2811, 12 V (three LEDs per chip)', white: false, volts: 12, ma: 20, order: 'RGB', wled: 22 },
 };
 export const ORDERS = ['GRB', 'RGB', 'BRG', 'RBG', 'BGR', 'GBR']; // same numbering as WLED
 export const HARDWARE = { strip: 'sk6812-rgbw', pin: null, order: 'GRB', limitMa: 850 };

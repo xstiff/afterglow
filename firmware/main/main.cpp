@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <string>
+#include <vector>
 
 #include "afterglow.h"
 #include "cJSON.h"
@@ -41,7 +42,9 @@ struct Config {
   Colour colour;
   Strip strip;
   int pin = -1;  // -1: not chosen yet, nothing is sent
-  std::string addon;  // id of the add-on that is on: follow its colours instead of the picture
+  std::string mode = "tv";           // what lights the strip: tv, light, off, or the id of an add-on
+  std::vector<std::string> addons;  // ids of the add-ons that were added
+  Light light;
 };
 
 // Everything below is shared between tasks and guarded by `lock`.
@@ -58,7 +61,7 @@ struct Feed {                            // last colours from one sender
   int64_t at = -SOURCE_TIMEOUT_US;
   bool fresh(int64_t t) const { return t - at < SOURCE_TIMEOUT_US; }
 };
-static Feed picture, addon;              // picture: a Frame. addon: R G B per LED
+static Feed picture, addon, nothing;              // picture: a Frame. addon: R G B per LED
 static uint32_t frameFrom;               // the TV's address
 
 static std::string channelName = "stable", latest;  // where updates come from, and the version found there
@@ -77,8 +80,12 @@ struct Guard {
 
 // ---------------------------------------------------------------- settings
 
-// What the strip follows: an add-on that is on and sending, otherwise the picture. Call with the lock held.
-static const Feed& feed(int64_t t) { return !config.addon.empty() && addon.fresh(t) ? addon : picture; }
+// Colours sent to the board that the strip follows now: those of the add-on that is on, otherwise the
+// picture. None in the modes that need no sender. Call with the lock held.
+static const Feed& feed(int64_t t) {
+  if (config.mode == "off" || config.mode == "light") return nothing;
+  return config.mode != "tv" && addon.fresh(t) ? addon : picture;
+}
 
 static float number(const cJSON* from, const char* name, float low, float high, float fallback) {
   const cJSON* v = cJSON_GetObjectItemCaseSensitive(from, name);
@@ -132,13 +139,28 @@ static bool readConfig(const char* json, Config& out) {
   const std::string type = text(root, "strip");
   c.strip.white = type.empty() || type == "sk6812-rgbw";
   c.strip.channelMa = type == "ws2815" ? 12 : 20;
+  c.strip.volts = type == "ws2815" || type == "ws2811" ? 12 : 5;
   c.strip.limitMa = number(root, "limitMa", 100, 60000, 850);
   const std::string order = text(root, "order");
   for (const char* known : {"GRB", "RGB", "BRG", "RBG", "BGR", "GBR"}) if (order == known) strcpy(c.strip.order, known);
   c.colour.rgbw = c.strip.white && flag(root, "rgbw", true);
   const int pin = int(number(root, "pin", -1, 99, -1));
   c.pin = usablePin(pin) ? pin : -1;
-  c.addon = text(root, "addon");
+  const cJSON* added = cJSON_GetObjectItemCaseSensitive(root, "addons");
+  for (const cJSON* a = added ? added->child : nullptr; a; a = a->next) if (a->string) c.addons.push_back(a->string);
+  c.mode = text(root, "mode");
+  if (c.mode.empty()) c.mode = text(root, "addon");  // its name in 0.3.0-beta.1
+  if (c.mode != "off" && c.mode != "light" && std::find(c.addons.begin(), c.addons.end(), c.mode) == c.addons.end()) c.mode = "tv";
+  const cJSON* light = cJSON_GetObjectItemCaseSensitive(root, "light");
+  const std::string effect = text(light, "effect");
+  for (int i = 0; i < int(std::size(EFFECTS)); i++) if (effect == EFFECTS[i]) c.light.effect = i;
+  c.light.brightness = number(light, "brightness", 0, 100, c.light.brightness);
+  c.light.speed = number(light, "speed", 1, 100, c.light.speed);
+  const cJSON* colour = cJSON_GetObjectItemCaseSensitive(light, "color");
+  for (int k = 0; k < 3; k++) {
+    const cJSON* v = cJSON_GetArrayItem(colour, k);
+    if (cJSON_IsNumber(v)) c.light.colour[k] = clampf(float(v->valuedouble), 0, 255);
+  }
   cJSON_Delete(root);
   out = c;
   return true;
@@ -221,6 +243,10 @@ static void openStrip(int pin) {
   ESP_LOGI(TAG, "strip on GPIO %d", pin);
 }
 
+static uint8_t shown[MAX_LEDS * 4];  // what the LEDs show right now, R G B W each, for previews. Guarded by `lock`.
+static size_t shownCount;
+static double usedWh;  // energy the LEDs used since the start. Guarded by `lock`.
+
 static void render(void*) {
   static Spot spots[MAX_LEDS];
   static Rgb raw[MAX_LEDS];
@@ -231,10 +257,11 @@ static void render(void*) {
   size_t leds = 0, sent = 0;  // sent: longest output so far, so LEDs beyond a shorter one go dark
   int pin = -1, frames = 0;
   int64_t last = esp_timer_get_time(), second = last;
+  double sumMa = 0;
 
   while (true) {
     const int64_t t = esp_timer_get_time();
-    bool useDirect, useFrame, changed, useAddon = false;
+    bool useDirect, useFrame, changed, useAddon = false, useLight = false;
     size_t size = 0;
     {
       Guard g;
@@ -243,6 +270,7 @@ static void render(void*) {
       useDirect = t - directAt < SOURCE_TIMEOUT_US;
       const Feed& from = feed(t);
       useFrame = !useDirect && from.fresh(t);
+      useLight = !useDirect && config.mode == "light";
       if (useDirect) {
         leds = directCount;
         memcpy(now, direct, leds * sizeof(Rgbw));
@@ -266,15 +294,28 @@ static void render(void*) {
           else for (size_t k = 0; k < 3; k++) raw[i].v[k] = i * 3 + k < size ? frameCopy[i * 3 + k] : 0;
         }
         mapColors(raw, n, c.colour, target);
+      } else if (useLight) {
+        for (size_t i = 0; i < n; i++) raw[i] = lightColour(c.light, t / 1e6, i, n);
+        Colour as = c.colour;  // the chosen colour, with its own brightness
+        as.brightness = c.light.brightness; as.saturation = 100; as.blackLevel = 0; as.group = 1;
+        mapColors(raw, n, as, target);
       } else {
         memset(target, 0, n * sizeof(Rgbw));
       }
       smooth(now, target, n, (t - last) / 1000.0f, !lit ? 200 : useAddon ? 0 : c.colour.smoothing);  // add-ons do their own, and must stay on the beat
     }
+    const double hours = (t - last) / 3.6e9;
     last = t;
 
     memcpy(out, now, leds * sizeof(Rgbw));
-    drawnMa = int(limitPower(out, leds, c.strip));
+    const double ma = limitPower(out, leds, c.strip);
+    sumMa += ma;
+    {
+      Guard g;
+      usedWh += ma / 1000 * c.strip.volts * hours;
+      for (size_t i = 0; i < leds * 4; i++) shown[i] = uint8_t(clampf(out[i / 4].v[i % 4], 0, 255) + .5f);
+      shownCount = leds;
+    }
     if (leds > sent) sent = leds;
     if (leds < sent) memset(out + leds, 0, (sent - leds) * sizeof(Rgbw));
     if (channel && outputOk && sent) {
@@ -284,7 +325,7 @@ static void render(void*) {
     }
 
     frames++;
-    if (t - second >= 1000000) { renderFps = frames; frames = 0; second = t; }
+    if (t - second >= 1000000) { renderFps = frames; drawnMa = int(sumMa / frames + .5); frames = 0; sumMa = 0; second = t; }
     // At most 100 frames a second. The pause is also the quiet time that makes the LEDs latch.
     const int64_t spentMs = (esp_timer_get_time() - t) / 1000;
     vTaskDelay(pdMS_TO_TICKS(std::max<int64_t>(2, 10 - spentMs)));
@@ -409,11 +450,25 @@ static void startWifi() {
 }
 
 // Keeps trying the home network, and offers the setup network while there is none.
+static std::atomic<bool> unsaved{false};  // settings changed by /api/mode that are not in flash yet
+
+// Sliders in Home Assistant send many changes, so flash is written once they stop.
+static void saveLater() {
+  static uint32_t before = 0;
+  if (!unsaved) return;
+  std::string json;
+  uint32_t version;
+  { Guard g; json = settingsJson; version = configVersion; }
+  if (version == before) unsaved = storeSettings(json) != ESP_OK;
+  before = version;
+}
+
 [[noreturn]] static void watchWifi() {
   int offline = 0, connected = 0, seconds = 0;
   if (hasNetwork()) esp_wifi_connect(); else setAccessPoint(true);
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(1000));
+    saveLater();
     // It runs and can be reached, so keep this version. Until then a restart brings the previous one back.
     if (seconds < 20 && (online || apOn) && ++seconds == 20) esp_ota_mark_app_valid_cancel_rollback();
     if (online) {
@@ -507,7 +562,7 @@ static void update(void*) {
       const int64_t t = esp_timer_get_time();
       channel = channelName;
       automatic = autoUpdate;
-      busy = t - directAt < SOURCE_TIMEOUT_US || feed(t).fresh(t);
+      busy = t - directAt < SOURCE_TIMEOUT_US || feed(t).fresh(t) || config.mode == "light";
     }
     updateState = "checking";
     const std::string version = publishedVersion(channel);
@@ -593,6 +648,11 @@ static esp_err_t done(httpd_req_t* r) {
 static esp_err_t getInfo(httpd_req_t* r) {
   cJSON* j = cJSON_CreateObject();
   cJSON_AddStringToObject(j, "version", VERSION);
+  uint8_t mac[6] = {};
+  char id[18];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(id, sizeof id, MACSTR, MAC2STR(mac));
+  cJSON_AddStringToObject(j, "id", id);
   cJSON_AddNumberToObject(j, "maxLeds", MAX_LEDS);
   cJSON_AddNumberToObject(j, "uptime", double(esp_timer_get_time() / 1000000));
   cJSON_AddNumberToObject(j, "freeMemory", esp_get_free_heap_size());
@@ -605,8 +665,21 @@ static esp_err_t getInfo(httpd_req_t* r) {
   {
     Guard g;
     const int64_t t = esp_timer_get_time();
-    cJSON_AddStringToObject(j, "source", t - directAt < SOURCE_TIMEOUT_US ? "panel" : !feed(t).fresh(t) ? "none" : &feed(t) == &addon ? "addon" : "tv");
+    cJSON_AddStringToObject(j, "source", t - directAt < SOURCE_TIMEOUT_US ? "panel" : config.mode == "light" || config.mode == "off" ? config.mode.c_str() : !feed(t).fresh(t) ? "none" : &feed(t) == &addon ? "addon" : "tv");
     cJSON_AddBoolToObject(j, "addonSending", addon.fresh(t));
+    cJSON_AddNumberToObject(j, "watts", round(drawnMa * config.strip.volts / 100.0) / 10);  // average of the last second
+    cJSON_AddNumberToObject(j, "wh", round(usedWh * 1000) / 1000);  // since the start
+    cJSON_AddStringToObject(j, "mode", config.mode.c_str());
+    cJSON* modes = cJSON_AddArrayToObject(j, "modes");
+    cJSON_AddItemToArray(modes, cJSON_CreateString("tv"));
+    for (const std::string& id : config.addons) cJSON_AddItemToArray(modes, cJSON_CreateString(id.c_str()));
+    for (const char* own : {"light", "off"}) cJSON_AddItemToArray(modes, cJSON_CreateString(own));
+    cJSON* light = cJSON_AddObjectToObject(j, "light");
+    cJSON_AddStringToObject(light, "effect", EFFECTS[config.light.effect]);
+    cJSON_AddItemToObject(light, "color", cJSON_CreateFloatArray(config.light.colour, 3));
+    cJSON_AddNumberToObject(light, "brightness", config.light.brightness);
+    cJSON_AddNumberToObject(light, "speed", config.light.speed);
+    cJSON_AddItemToObject(j, "effects", cJSON_CreateStringArray(EFFECTS, std::size(EFFECTS)));
     cJSON_AddNumberToObject(j, "settings", configVersion);  // changes when settings do, so other open panels can catch up
     char address[16] = "";
     if (frameFrom) inet_ntoa_r(frameFrom, address, sizeof address);
@@ -663,6 +736,53 @@ static esp_err_t postSettings(httpd_req_t* r) {
   return done(r);
 }
 
+// Changes the mode, the light or both, and leaves all other settings alone:
+// {"mode": "light", "light": {"color": [255, 0, 0], "brightness": 50, "effect": "solid", "speed": 50}}
+static esp_err_t postMode(httpd_req_t* r) {
+  std::string body;
+  if (!fromPanel(r) || !readBody(r, body, 400)) return ESP_OK;
+  cJSON* change = cJSON_Parse(body.c_str());
+  const std::string mode = text(change, "mode");
+  const cJSON* light = cJSON_GetObjectItemCaseSensitive(change, "light");
+  bool ok = !mode.empty() || cJSON_IsObject(light);
+  if (ok) {
+    Guard g;  // from reading to writing, so no other change gets lost
+    if (!mode.empty() && mode != "tv" && mode != "off" && mode != "light") ok = std::find(config.addons.begin(), config.addons.end(), mode) != config.addons.end();
+    cJSON* root = ok ? cJSON_Parse(settingsJson.c_str()) : nullptr;
+    if (root) {
+      const auto set = [](cJSON* to, const char* name, cJSON* value) { cJSON_DeleteItemFromObjectCaseSensitive(to, name); cJSON_AddItemToObject(to, name, value); };
+      if (!mode.empty()) set(root, "mode", cJSON_CreateString(mode.c_str()));
+      if (cJSON_IsObject(light)) {
+        cJSON* to = cJSON_GetObjectItemCaseSensitive(root, "light");
+        if (!cJSON_IsObject(to)) set(root, "light", to = cJSON_CreateObject());
+        for (const char* name : {"color", "brightness", "effect", "speed"})
+          if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(light, name)) set(to, name, cJSON_Duplicate(v, true));
+      }
+      char* printed = cJSON_PrintUnformatted(root);
+      Config c;
+      ok = printed && strlen(printed) <= MAX_SETTINGS && readConfig(printed, c);
+      if (ok && settingsJson != printed) {
+        config = c;
+        settingsJson = printed;
+        configVersion++;
+        unsaved = true;
+      }
+      cJSON_free(printed);
+      cJSON_Delete(root);
+    } else ok = false;
+  }
+  cJSON_Delete(change);
+  return ok ? done(r) : httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Unknown mode or light");
+}
+
+static esp_err_t getLeds(httpd_req_t* r) {
+  std::string copy;
+  { Guard g; copy.assign(reinterpret_cast<const char*>(shown), shownCount * 4); }
+  httpd_resp_set_type(r, "application/octet-stream");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  return httpd_resp_send(r, copy.data(), copy.size());
+}
+
 // LED values straight from the panel: R G B W per LED, shown for two seconds. Nothing at all ends that at once.
 static esp_err_t postStrip(httpd_req_t* r) {
   std::string body;
@@ -682,14 +802,21 @@ static esp_err_t postStrip(httpd_req_t* r) {
   return done(r);
 }
 
-// The colours being shown, for the preview: a frame as the TV sends it, or "AL", 1, then R G B per LED from an add-on
+// The colours being shown, for the preview: a frame as the TV sends it, or "AL", 1, then R G B per LED from an add-on or the light
 static esp_err_t getFrame(httpd_req_t* r) {
   std::string copy;
   {
     Guard g;
     const int64_t t = esp_timer_get_time();
     const Feed& from = feed(t);
-    if (from.fresh(t)) copy.assign(&from == &addon ? "AL\1" : "").append(reinterpret_cast<const char*>(from.data), from.size);
+    if (config.mode == "light") {
+      copy = "AL\1";
+      const size_t n = config.layout.count[0] + config.layout.count[1] + config.layout.count[2] + config.layout.count[3];
+      for (size_t i = 0; i < std::min(n, MAX_LEDS); i++) {
+        const Rgb c = lightColour(config.light, t / 1e6, i, n);
+        for (float v : c.v) copy += char(uint8_t(clampf(v, 0, 255)));
+      }
+    } else if (from.fresh(t)) copy.assign(&from == &addon ? "AL\1" : "").append(reinterpret_cast<const char*>(from.data), from.size);
   }
   if (copy.empty()) return done(r);
   httpd_resp_set_type(r, "application/octet-stream");
@@ -756,7 +883,7 @@ static esp_err_t postUpdate(httpd_req_t* r) {
 
 static void startWeb() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-  cfg.max_uri_handlers = 14;
+  cfg.max_uri_handlers = 16;
   cfg.stack_size = 8192;
   cfg.lru_purge_enable = true;
   cfg.max_open_sockets = 10;  // a browser keeps up to six open
@@ -775,6 +902,8 @@ static void startWeb() {
   on("/api/settings", HTTP_GET, getSettings);
   on("/api/settings", HTTP_POST, postSettings);
   on("/api/frame", HTTP_GET, getFrame);
+  on("/api/leds", HTTP_GET, getLeds);
+  on("/api/mode", HTTP_POST, postMode);
   on("/api/networks", HTTP_GET, getNetworks);
   on("/api/wifi", HTTP_POST, postWifi);
   on("/api/update", HTTP_POST, postUpdate);

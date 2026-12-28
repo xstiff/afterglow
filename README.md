@@ -14,7 +14,7 @@ ESP32-S3, which lights an LED strip behind the TV.
 |---|---|
 | ESP32-S3 firmware with setup, control panel and wireless updates | Works on a real board with a WS2811 strip. SK6812 and the others are not yet tried |
 | Samsung TV app | Builds and passes its tests. Not yet tried on a TV |
-| Home Assistant | Planned |
+| [Home Assistant](docs/HOME-ASSISTANT.md) integration with a dashboard card | Tested with a real board on Home Assistant 2026.12. Needs firmware 0.3.0-beta.2 or newer |
 
 ## What it does
 
@@ -23,6 +23,8 @@ ESP32-S3, which lights an LED strip behind the TV.
 - **A power limit**, so the strip never asks for more than your power supply can give
 - **Colour settings** with a live preview: brightness, saturation, smoothing, colour balance and more
 - **Add-ons**, such as [LedFx](https://www.ledfx.app) for lights that move with music (in the beta). You can [make your own](docs/ADDONS.md)
+- **A normal light** when you want one: any colour, or a pattern such as rainbow or candle (in the beta)
+- **[Home Assistant](docs/HOME-ASSISTANT.md)**: live preview, modes, light and power use (in the beta)
 - **Updates over Wi-Fi**, with a stable and a beta channel
 - **Black bars** in films are skipped
 - **Stays at home:** the colours go straight from the TV to the board. The board only goes online to look for updates
@@ -38,6 +40,18 @@ ESP32-S3, which lights an LED strip behind the TV.
 
 > [!WARNING]
 > The power supply is connected to 230 V, which can kill. If you have not wired mains before, ask an electrician.
+
+## Home Assistant
+
+1. Add this repository to HACS, download **Afterglow** and restart Home Assistant:
+
+   [![Add Afterglow to HACS in your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=xstiff&repository=afterglow&category=integration)
+
+2. Then add your board:
+
+   [![Set up Afterglow in your Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=afterglow)
+
+The [Home Assistant guide](docs/HOME-ASSISTANT.md) explains the card, the modes and the power use.
 
 ## Good to know
 

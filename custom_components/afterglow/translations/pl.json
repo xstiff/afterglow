@@ -1,0 +1,88 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Połącz Afterglow",
+        "description": "Wpisz adres płytki Afterglow. Znajdziesz go w panelu: Configuration, Board.",
+        "data": {
+          "host": "Adres"
+        },
+        "data_description": {
+          "host": "Na przykład 192.168.1.50"
+        }
+      },
+      "reconfigure": {
+        "title": "Zmień adres",
+        "data": {
+          "host": "Adres"
+        },
+        "data_description": {
+          "host": "Na przykład 192.168.1.50"
+        }
+      },
+      "confirm": {
+        "title": "Afterglow",
+        "description": "Znaleziono Afterglow pod adresem {host}. Dodać?"
+      }
+    },
+    "error": {
+      "cannot_connect": "Afterglow nie odpowiada pod tym adresem. Sprawdź, czy płytka ma zasilanie i jest w sieci Wi-Fi.",
+      "old_firmware": "Ta płytka wymaga nowszej wersji. Zaktualizuj ją w panelu: Configuration, Board, i spróbuj ponownie."
+    },
+    "abort": {
+      "already_configured": "Ta płytka jest już dodana.",
+      "cannot_connect": "Afterglow nie odpowiada pod tym adresem. Sprawdź, czy płytka ma zasilanie i jest w sieci Wi-Fi.",
+      "old_firmware": "Ta płytka wymaga nowszej wersji. Zaktualizuj ją w panelu: Configuration, Board, i spróbuj ponownie.",
+      "other_board": "Pod tym adresem jest inna płytka.",
+      "reconfigure_successful": "Adres został zmieniony."
+    }
+  },
+  "entity": {
+    "light": {
+      "light": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "solid": "Jednolity kolor",
+              "rainbow": "Tęcza",
+              "breathing": "Oddychanie",
+              "wave": "Fala",
+              "candle": "Świeca"
+            }
+          }
+        }
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Tryb",
+        "state": {
+          "tv": "TV",
+          "ledfx": "LedFx",
+          "light": "Światło",
+          "off": "Wyłączone"
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "tv": "Podąża za obrazem TV",
+          "addon": "Podąża za muzyką",
+          "light": "Światło",
+          "off": "Wyłączone",
+          "panel": "Sterowane z panelu",
+          "waiting": "Czeka na sygnał"
+        }
+      },
+      "power": {
+        "name": "Moc"
+      },
+      "energy": {
+        "name": "Energia"
+      }
+    }
+  }
+}

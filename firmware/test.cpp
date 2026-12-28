@@ -29,7 +29,21 @@ static bool ddpOk() {
   return !readDdp(last, 9, rgb) && !readDdp(timed, 12, rgb) && !readDdp(nullptr, 0, rgb);
 }
 
+static bool lightOk() {
+  Light l;
+  for (l.effect = 0; l.effect < 5; l.effect++) for (float speed : {1.0f, 50.0f, 100.0f}) for (double t = 0; t < 4e6; t = t * 1.7 + .013) for (size_t i = 0; i < 300; i += 7) {
+    l.speed = speed;
+    const Rgb c = lightColour(l, t, i, 300);
+    for (float v : c.v) if (!(v >= -.01f && v <= 255.01f)) return false;
+    if (l.effect == 0 && (c.v[0] != 255 || c.v[2] != 100)) return false;
+  }
+  l.effect = 1; l.speed = 50;
+  const Rgb red = lightColour(l, 0, 0, 3), green = lightColour(l, 0, 1, 3), blue = lightColour(l, 0, 2, 3);
+  return red.v[0] == 255 && red.v[1] == 0 && green.v[1] > 254 && green.v[0] < 1 && blue.v[2] > 254 && blue.v[1] < 1;
+}
+
 int main() {
+  if (!lightOk()) { fprintf(stderr, "light patterns are wrong\n"); return 1; }
   if (!ddpOk()) { fprintf(stderr, "add-on colours are read wrong\n"); return 1; }
   if (!versionsOk()) { fprintf(stderr, "version order is wrong\n"); return 1; }
   static Spot spots[MAX_LEDS];

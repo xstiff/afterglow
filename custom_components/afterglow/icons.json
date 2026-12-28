@@ -1,0 +1,19 @@
+{
+  "entity": {
+    "light": {
+      "light": {
+        "default": "mdi:television-ambient-light"
+      }
+    },
+    "select": {
+      "mode": {
+        "default": "mdi:television-ambient-light"
+      }
+    },
+    "sensor": {
+      "status": {
+        "default": "mdi:led-strip-variant"
+      }
+    }
+  }
+}
