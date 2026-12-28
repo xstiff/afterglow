@@ -55,6 +55,15 @@ Anyone on your home network can open the panel; there is no login.
 The TV sends UDP packets to port 21325: `AG`, a version byte (1), the number of samples on the top, right, bottom and left
 edge (one byte each), then R G B for each sample in that order. Top and bottom run left to right, the sides top to bottom.
 
+The [Home Assistant integration](https://github.com/xstiff/ha-afterglow) uses these addresses on the board:
+
+- `GET /api/info`: mode, status, light and power
+- `GET /api/leds`: what every LED shows, 4 bytes each: red, green, blue, white
+- `POST /api/mode`: `{"mode": "light", "light": {"color": [255, 0, 0], "brightness": 50, "effect": "solid", "speed": 50}}`.
+  Every part is optional. The `Origin` header must be the address of the board.
+
+Its card has a copy of `panel/leds.mjs`. Copy it again when the LED positions or `toScreen` change.
+
 Add-ons such as LedFx send DDP packets to port 4048 and are listed in `panel/addons.mjs`. [ADDONS.md](ADDONS.md) explains how to
 make one.
 

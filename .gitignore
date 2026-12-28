@@ -7,4 +7,3 @@ firmware/sdkconfig.old
 site/build/
 tv/**/bin/
 tv/**/obj/
-__pycache__/

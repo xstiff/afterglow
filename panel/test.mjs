@@ -1,16 +1,12 @@
 // node panel/test.mjs
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
-import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ADDONS, isAddress } from './addons.mjs';
 import { mapColors, smooth, toScreen, ledPositions, sideOrder, chooseCorner, chooseDirection, limitPower, HARDWARE, DEFAULTS, LAYOUT } from './leds.mjs';
-
-// The Home Assistant card has its own copy of leds.mjs
-assert.equal(readFileSync(new URL('../custom_components/afterglow/card/leds.mjs', import.meta.url), 'utf8'), readFileSync(new URL('./leds.mjs', import.meta.url), 'utf8'), 'copy panel/leds.mjs to the Home Assistant card');
 
 // Add-ons: every entry has the parts docs/ADDONS.md asks for
 const text = v => typeof v === 'string' && v.trim() === v && v.length > 0;
