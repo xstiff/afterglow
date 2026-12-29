@@ -15,14 +15,14 @@ namespace Afterglow
         const int Tries = 20;
 
         [StructLayout(LayoutKind.Sequential)]
-        struct Limits { public int Slots, SpotWidth, SpotHeight, SettleMs, Width, Height; }
+        internal struct Limits { public int Slots, SpotWidth, SpotHeight, SettleMs, Width, Height; }
 
         [StructLayout(LayoutKind.Sequential)]
-        struct Pixel { public int R, G, B; }  // 0 to 1023
+        internal struct Pixel { public int R, G, B; }  // 0 to 1023
 
         delegate int GetLimits(out Limits limits);
-        delegate int SetPosition(int slot, int x, int y);
-        delegate int GetPixel(int slot, out Pixel pixel);
+        internal delegate int SetPosition(int slot, int x, int y);
+        internal delegate int GetPixel(int slot, out Pixel pixel);
 
         [DllImport(Library, EntryPoint = "ppi_ve_get_rgb_measure_condition")] static extern int PpiLimits(out Limits l);
         [DllImport(Library, EntryPoint = "ppi_ve_set_rgb_measure_position")] static extern int PpiPosition(int slot, int x, int y);
@@ -37,10 +37,9 @@ namespace Afterglow
         Limits limits;
         readonly SetPosition setPosition;
         readonly GetPixel getPixel;
-        byte[][] before;  // what the last read found
         readonly Dictionary<(double, double), byte[][]> known = new Dictionary<(double, double), byte[][]>();  // the last colours by first point
 
-        Screen(Limits limits, SetPosition setPosition, GetPixel getPixel)
+        internal Screen(Limits limits, SetPosition setPosition, GetPixel getPixel)
         {
             this.limits = limits;
             this.setPosition = setPosition;
@@ -70,19 +69,19 @@ namespace Afterglow
             {
                 placed[i] = setPosition(i, Corner(points[i].X, limits.Width, limits.SpotWidth), Corner(points[i].Y, limits.Height, limits.SpotHeight)) >= 0;
             }
-            // The colours of the new places come with the next picture. On an S85F that was always within 13 of the
-            // 20 ms it asks for. A read that is too early gives the previous places. When it looks like that,
-            // and not like what was here before, wait the rest and read again.
+            // The colours of the new places come with one of the next pictures, on an S85F often within 13 of the
+            // 20 ms it asks for. Until then a spot gives the previous place or black, and not both spots change
+            // together. So only trust an early read when it shows what was here before. Otherwise wait the rest.
             int early = limits.SettleMs * 7 / 10;
             if (early > 0) await Task.Delay(early).ConfigureAwait(false);
             byte[][] found = await Get(placed).ConfigureAwait(false);
             known.TryGetValue(points[0], out byte[][] here);
-            if (early > 0 && Alike(found, before) && !(here != null && Alike(found, here)))
+            if (early > 0 && !Alike(found, here))
             {
                 await Task.Delay(limits.SettleMs - early).ConfigureAwait(false);
                 found = await Get(placed).ConfigureAwait(false);
             }
-            before = known[points[0]] = found;
+            known[points[0]] = found;
             return found;
         }
 

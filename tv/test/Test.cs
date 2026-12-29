@@ -81,6 +81,31 @@ static class Check
             That(one.Packet().Skip(7).All(b => b >= 50), "all points read, slots " + slots);
         }
 
+        // The TV hands over the colours of a new place late, and not always both at once: until then a
+        // spot gives the previous place or black. None of that may reach the LEDs.
+        var places = new[] { (.1, .1), (.9, .1), (.1, .9), (.9, .9), (.5, .1), (.5, .9) };
+        int Tone(int x, int y) => 200 + x * 5 + y * 3;  // what the still picture shows there, 0 to 1023
+        var now = new (int X, int Y)[2]; var old = new (int X, int Y)[2]; var ready = new double[2];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int moves = 0;
+        var tv2 = new Screen(new Screen.Limits { Slots = 2, SettleMs = 20, Width = 100, Height = 100 },
+            (slot, x, y) => { old[slot] = now[slot]; now[slot] = (x, y); ready[slot] = clock.Elapsed.TotalMilliseconds + (++moves % 5 < 2 ? 17 : 8); return 0; },
+            (int slot, out Screen.Pixel pixel) =>
+            {
+                var at = clock.Elapsed.TotalMilliseconds >= ready[slot] ? now[slot] : old[slot];
+                int v = at == now[slot] || moves % 3 > 0 ? Tone(at.X, at.Y) : 0;
+                pixel = new Screen.Pixel { R = v, G = v, B = v };
+                return 0;
+            });
+        int wrong = 0;
+        for (int i = 0; i < 90; i++)
+        {
+            var two = new[] { places[i * 2 % 6], places[i * 2 % 6 + 1] };
+            byte[][] got = await tv2.Read(two);
+            for (int k = 0; k < 2; k++) if (got[k][0] != Tone((int)(two[k].Item1 * 100), (int)(two[k].Item2 * 100)) >> 2) wrong++;
+        }
+        That(wrong == 0, wrong + " colours from another place or black");
+
         That(Link.SidesWithLeds("{}").SequenceEqual(new[] { false, false, true, false }), "default side");
         That(Link.SidesWithLeds("{\"gaps\":{\"top\":[1,2],\"left\":[0,0]},\"top\":0,\"right\":40, \"bottom\": 0,\"left\":100}").SequenceEqual(new[] { false, true, false, true }), "sides from settings");
         foreach (string good in new[] { "192.168.1.50", "10.0.0.1", "172.16.0.9" }) That(Link.IsLocal(good), good);
