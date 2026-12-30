@@ -47,7 +47,7 @@ for (const bad of ['', 'http://a', 'a/b', 'a b', 'a@b', '-a', 'a:']) assert.ok(!
       plasma2d: { id: 'plasma2d', name: 'Plasma', category: 'Matrix', schema: {} } };
     else if (q.url === '/api/colors') Object.assign(answer, { colors: { builtin: { red: '#ff0000' } }, gradients: { builtin: {}, user: {} } });
     else if (q.url === '/api/virtuals' && q.method === 'POST') virtuals.afterglow.config = data.config;
-    else if (q.url === '/api/devices/afterglow') Object.assign(devices.afterglow.config, data.config);
+    else if (q.url === '/api/devices/afterglow') devices.afterglow.config = data.config; // LedFx saves only what it is sent
     else if (q.url.endsWith('/effects')) Object.assign(virtuals.afterglow, { active: true, effect: { type: data.type, config: { ...virtuals.afterglow.effect.config, ...data.config } } });
     else if (q.method === 'PUT') virtuals.afterglow.active = data.active;
     else answer = { status: 'success', devices, virtuals };

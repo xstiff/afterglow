@@ -47,7 +47,7 @@ export const ADDONS = [
       if (!device) {
         await ledfx('/api/devices', 'POST', { type: 'ddp', config: { name: 'Afterglow', ip_address: address, port, pixel_count: leds } });
         ({ device, strip } = await ledfxStrip(ledfx, address));
-      } else if (device.config.pixel_count !== leds || device.config.port !== port) await ledfx(`/api/devices/${encodeURIComponent(device.id)}`, 'PUT', { config: { port, pixel_count: leds } });
+      } else if (device.config.pixel_count !== leds || device.config.port !== port) await ledfx(`/api/devices/${encodeURIComponent(device.id)}`, 'PUT', { config: { ...device.config, port, pixel_count: leds } }); // all of it: LedFx saves only what it is sent
       if (!strip) throw Error('LedFx added the strip but does not list it. Restart LedFx and try again.');
       if (!strip.effect?.type && !strip.last_effect) await ledfx(`${stripPath(strip)}/effects`, 'POST', { type: 'energy', config: {} });
       else if (!strip.active) await ledfx(stripPath(strip), 'PUT', { active: true });
