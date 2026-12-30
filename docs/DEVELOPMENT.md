@@ -62,6 +62,9 @@ The [Home Assistant integration](https://github.com/xstiff/ha-afterglow) uses th
 - `POST /api/mode`: `{"mode": "light", "light": {"color": [255, 0, 0], "brightness": 50, "effect": "solid", "speed": 50}}`.
   Every part is optional. The `Origin` header must be the address of the board.
 
+The setting `start` is the mode when the power comes on: `tv` (when it is missing), `light`, `off`, the id of an add-on, or `last`
+for the mode before. It is not used when the board restarts by itself, such as after an update.
+
 Its card has a copy of `panel/leds.mjs`. Copy it again when the LED positions or `toScreen` change.
 
 Add-ons such as LedFx send DDP packets to port 4048 and are listed in `panel/addons.mjs`. [ADDONS.md](ADDONS.md) explains how to

@@ -19,6 +19,7 @@
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -43,6 +44,7 @@ struct Config {
   Strip strip;
   int pin = -1;  // -1: not chosen yet, nothing is sent
   std::string mode = "tv";           // what lights the strip: tv, light, off, or the id of an add-on
+  std::string start = "tv";          // the mode when the power comes on, or "last" for the one before
   std::vector<std::string> addons;  // ids of the add-ons that were added
   Light light;
 };
@@ -169,7 +171,10 @@ static bool readConfig(const char* json, Config& out) {
   for (const cJSON* a = added ? added->child : nullptr; a; a = a->next) if (a->string) c.addons.push_back(a->string);
   c.mode = text(root, "mode");
   if (c.mode.empty()) c.mode = text(root, "addon");  // its name in 0.3.0-beta.1
-  if (c.mode != "off" && c.mode != "light" && std::find(c.addons.begin(), c.addons.end(), c.mode) == c.addons.end()) c.mode = "tv";
+  const auto known = [&](const std::string& m) { return m == "off" || m == "light" || std::find(c.addons.begin(), c.addons.end(), m) != c.addons.end(); };
+  if (!known(c.mode)) c.mode = "tv";
+  c.start = text(root, "start");
+  if (c.start != "last" && !known(c.start)) c.start = "tv";
   const cJSON* light = cJSON_GetObjectItemCaseSensitive(root, "light");
   const std::string effect = text(light, "effect");
   for (int i = 0; i < int(std::size(EFFECTS)); i++) if (effect == EFFECTS[i]) c.light.effect = i;
@@ -789,7 +794,42 @@ static esp_err_t postSettings(httpd_req_t* r) {
   return done(r);
 }
 
-// Changes the mode, the light or both, and leaves all other settings alone:
+// Changes the mode, the light or both, and leaves all other settings alone. An empty mode or no light stays as it is.
+static bool changeMode(const std::string& mode, const cJSON* light) {
+  Guard g;  // from reading to writing, so no other change gets lost
+  if (!mode.empty() && mode != "tv" && mode != "off" && mode != "light" && std::find(config.addons.begin(), config.addons.end(), mode) == config.addons.end()) return false;
+  cJSON* root = cJSON_Parse(settingsJson.c_str());
+  if (!root) return false;
+  const auto set = [](cJSON* to, const char* name, cJSON* value) { cJSON_DeleteItemFromObjectCaseSensitive(to, name); cJSON_AddItemToObject(to, name, value); };
+  if (!mode.empty()) set(root, "mode", cJSON_CreateString(mode.c_str()));
+  if (cJSON_IsObject(light)) {
+    cJSON* to = cJSON_GetObjectItemCaseSensitive(root, "light");
+    if (!cJSON_IsObject(to)) set(root, "light", to = cJSON_CreateObject());
+    for (const char* name : {"color", "brightness", "effect", "speed"})
+      if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(light, name)) set(to, name, cJSON_Duplicate(v, true));
+  }
+  char* printed = cJSON_PrintUnformatted(root);
+  Config c;
+  const bool ok = printed && strlen(printed) <= MAX_SETTINGS && readConfig(printed, c);
+  if (ok && settingsJson != printed) {
+    config = c;
+    settingsJson = printed;
+    configVersion++;
+    unsaved = true;
+  }
+  cJSON_free(printed);
+  cJSON_Delete(root);
+  return ok;
+}
+
+// Goes to the chosen mode when the power comes on. After an update or a fault the board restarts by itself,
+// and then keeps the mode it was in: lights that were off must not turn on in the night.
+static void startMode() {
+  const esp_reset_reason_t why = esp_reset_reason();
+  if (why != ESP_RST_POWERON && why != ESP_RST_EXT && why != ESP_RST_BROWNOUT) return;
+  if (config.start != "last" && config.start != config.mode) changeMode(std::string(config.start), nullptr);
+}
+
 // {"mode": "light", "light": {"color": [255, 0, 0], "brightness": 50, "effect": "solid", "speed": 50}}
 static esp_err_t postMode(httpd_req_t* r) {
   std::string body;
@@ -797,33 +837,7 @@ static esp_err_t postMode(httpd_req_t* r) {
   cJSON* change = cJSON_Parse(body.c_str());
   const std::string mode = text(change, "mode");
   const cJSON* light = cJSON_GetObjectItemCaseSensitive(change, "light");
-  bool ok = !mode.empty() || cJSON_IsObject(light);
-  if (ok) {
-    Guard g;  // from reading to writing, so no other change gets lost
-    if (!mode.empty() && mode != "tv" && mode != "off" && mode != "light") ok = std::find(config.addons.begin(), config.addons.end(), mode) != config.addons.end();
-    cJSON* root = ok ? cJSON_Parse(settingsJson.c_str()) : nullptr;
-    if (root) {
-      const auto set = [](cJSON* to, const char* name, cJSON* value) { cJSON_DeleteItemFromObjectCaseSensitive(to, name); cJSON_AddItemToObject(to, name, value); };
-      if (!mode.empty()) set(root, "mode", cJSON_CreateString(mode.c_str()));
-      if (cJSON_IsObject(light)) {
-        cJSON* to = cJSON_GetObjectItemCaseSensitive(root, "light");
-        if (!cJSON_IsObject(to)) set(root, "light", to = cJSON_CreateObject());
-        for (const char* name : {"color", "brightness", "effect", "speed"})
-          if (const cJSON* v = cJSON_GetObjectItemCaseSensitive(light, name)) set(to, name, cJSON_Duplicate(v, true));
-      }
-      char* printed = cJSON_PrintUnformatted(root);
-      Config c;
-      ok = printed && strlen(printed) <= MAX_SETTINGS && readConfig(printed, c);
-      if (ok && settingsJson != printed) {
-        config = c;
-        settingsJson = printed;
-        configVersion++;
-        unsaved = true;
-      }
-      cJSON_free(printed);
-      cJSON_Delete(root);
-    } else ok = false;
-  }
+  const bool ok = (!mode.empty() || cJSON_IsObject(light)) && changeMode(mode, light);
   cJSON_Delete(change);
   return ok ? done(r) : httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Unknown mode or light");
 }
@@ -972,6 +986,7 @@ extern "C" void app_main() {
   ESP_ERROR_CHECK(err);
   lock = xSemaphoreCreateMutex();
   loadSettings();
+  startMode();
   startWifi();
   xTaskCreate(update, "update", 10240, nullptr, 3, &updater);
   startWeb();

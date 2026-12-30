@@ -246,6 +246,11 @@ body:not(.need-wifi)[data-page=strip] #cards > .card { break-inside: avoid; marg
       <label class="check" style="margin-bottom: 12px"><input id="autoUpdate" type="checkbox">Install updates automatically while the lights are off</label>
       <div class="actions"><button id="checkUpdate">Check now</button><button class="primary" id="installUpdate" hidden>Install</button></div>
     </section>
+    <section class="card on-board-only" data-on="board">
+      <h2>Start</h2>
+      <label class="field">When the power comes on<select id="start"></select></label>
+      <p class="hint" style="margin: 0">After an update the board keeps the mode it was in.</p>
+    </section>
     <section class="card on-board-only" data-on="addons">
       <h2>Add-ons</h2>
       <p class="hint" style="margin: 0 0 16px">Other programs that can light the strip instead of the TV picture. Once added, choose them at the top, next to TV.</p>
@@ -336,7 +341,7 @@ let board = await getJson('/api/info');
 const onBoard = board !== null;
 document.body.classList.toggle('on-board', onBoard);
 const stored = onBoard ? await getJson('/api/settings') ?? {} : {};
-const fromBoard = saved => { const { addon, ...rest } = saved; return { ...DEFAULTS, ...LAYOUT, ...HARDWARE, mode: addon || 'tv', light: board.light, ...rest }; }; // addon: its name in 0.3.0-beta.1
+const fromBoard = saved => { const { addon, ...rest } = saved; return { ...DEFAULTS, ...LAYOUT, ...HARDWARE, mode: addon || 'tv', start: 'tv', light: board.light, ...rest }; }; // addon: its name in 0.3.0-beta.1
 let settings = onBoard ? fromBoard(stored) : load('settings', { ...DEFAULTS, ...LAYOUT, ...HARDWARE });
 const view = load('view', { source: onBoard ? 'tv' : 'scene', tvIp: '', wledIp: '', led: 41 });
 const spaced = name => name.replace('-', ' ');
@@ -723,6 +728,7 @@ async function pollBoard() {
   }
   showWifi();
   showAddons();
+  showStart();
   showUpdate();
   setTimeout(pollBoard, 1000);
 }
@@ -757,6 +763,7 @@ const addonViews = ADDONS.map(addon => {
     const { [addon.id]: _, ...rest } = settings.addons ?? {};
     settings.addons = rest;
     if (settings.mode === addon.id) settings.mode = 'tv';
+    if (settings.start === addon.id) settings.start = 'tv';
     v.editing = false; v.note = '';
     save(); showAddons();
   });
@@ -789,6 +796,17 @@ async function tellAddon() {
   try { await connect(v); v.note = ''; } catch (e) { v.note = e.message; }
   showAddons();
 }
+function showStart() {
+  if (document.activeElement === $('start')) return; // the list may be open
+  const added = addonViews.filter(v => settings.addons?.[v.addon.id]).map(v => [v.addon.id, v.addon.name]);
+  const options = [['tv', 'TV'], ...added, ['light', 'Light'], ['off', 'Off'], ['last', 'Same as before']];
+  if (options.join() !== $('start').dataset.options) {
+    $('start').replaceChildren(...options.map(([value, textContent]) => element('option', { value, textContent })));
+    $('start').dataset.options = options.join();
+  }
+  $('start').value = options.some(([id]) => id === settings.start) ? settings.start : 'tv';
+}
+$('start').onchange = () => { settings.start = $('start').value; save(); $('start').blur(); };
 // TV or an add-on was chosen: that is what lights the strip from now on.
 function chooseLive(id) {
   const v = addonViews.find(v => `addon:${v.addon.id}` === id);
