@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Afterglow</title>
+<meta name="description" content="Install Afterglow, ambilight for your TV on an ESP32-S3, from your browser over USB.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div class="hero">
+    <div class="tv" aria-hidden="true"></div>
+    <h1>Afterglow</h1>
+    <p class="lead">Ambilight for your TV on a single ESP32-S3. Connect the board by USB and install it from this page.</p>
+    <fieldset id="channels">
+      <legend>Version</legend>
+      <label><input type="radio" name="channel" value="stable" checked><span>Stable <small></small></span></label>
+      <label><input type="radio" name="channel" value="beta"><span>Beta <small></small></span></label>
+    </fieldset>
+    <esp-web-install-button manifest="stable/manifest.json">
+      <button slot="activate">Install Afterglow</button>
+      <p class="notice" slot="unsupported">This browser cannot install over USB. Open this page in Chrome or Edge on a computer.</p>
+      <p class="notice" slot="not-allowed">Installing only works when this page is opened over https.</p>
+    </esp-web-install-button>
+    <p class="small" id="about"></p>
+  </div>
+
+  <section>
+    <h2>Wiring guide</h2>
+    <p style="margin: 0; color: var(--muted)"><a href="guide.html">Connect the strip and power supply, step by step</a>, with diagrams, a shopping list and sample products.</p>
+  </section>
+
+  <section>
+    <h2>TV app</h2>
+    <p style="margin: 0; color: var(--muted)"><a href="tv.html">Install Afterglow on your Samsung TV, step by step</a>, with moving pictures. No experience needed.</p>
+  </section>
+
+  <section>
+    <h2>What you need</h2>
+    <ul>
+      <li>An ESP32-S3 board with at least 8 MB of flash</li>
+      <li>A USB cable that carries data, not only power</li>
+      <li>An SK6812 or WS281x LED strip with its own power supply</li>
+      <li>A 2.4 GHz Wi-Fi network</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Install and connect</h2>
+    <ol>
+      <li>Plug the board into this computer, press <b>Install Afterglow</b> and choose its serial port.</li>
+      <li>Choose whether to erase the board. Erase it the first time. When updating, leave it unticked to keep your settings.</li>
+      <li>When it is done, join the Wi-Fi network <code>Afterglow-XXXX</code> on your phone. The password is <code>afterglow</code>.</li>
+      <li>Open <code>http://192.168.4.1</code>, choose your home Wi-Fi, and the guided setup starts.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Updates</h2>
+    <p style="margin: 0; color: var(--muted)">Once it is on your Wi-Fi, Afterglow checks this page every few hours and updates itself while the lights are off. Choose the channel or turn this off in its panel, under <b>Updates</b>. If a new version does not start, the previous one comes back.</p>
+  </section>
+
+  <section>
+    <h2>Download <span id="downloadName"></span></h2>
+    <ul id="downloads"></ul>
+  </section>
+
+  <section>
+    <h2>If it does not work</h2>
+    <ul>
+      <li><b>No port in the list:</b> try another cable or the board's other USB socket.</li>
+      <li><b>The install cannot connect:</b> hold <b>BOOT</b> on the board, press <b>RESET</b> once, let go of <b>BOOT</b> and try again.</li>
+      <li><b>No Afterglow Wi-Fi network:</b> press <b>RESET</b> once and wait a few seconds.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Which TVs?</h2>
+    <p style="margin: 0; color: var(--muted)">The TV app works on a Samsung S85F from 2025. It will most likely work on any Samsung TV from 2022 or newer.</p>
+  </section>
+
+  <footer><a href="https://github.com/xstiff/afterglow">Source code on GitHub</a>. Installer by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.<br>Free for <a href="https://github.com/xstiff/afterglow#licence">non-commercial use</a>. Contains <a href="THIRD-PARTY.txt">third-party software</a>.</footer>
+</main>
+<script type="module">
+const about = { stable: 'Recommended for most people.', beta: 'Gets new features first and may have problems.' };
+const versions = {};
+function show() {
+  const channel = document.querySelector('[name=channel]:checked').value, version = versions[channel];
+  document.querySelector('esp-web-install-button').setAttribute('manifest', `${channel}/manifest.json`);
+  document.getElementById('about').textContent = about[channel];
+  document.getElementById('downloadName').textContent = version ?? '';
+  const files = version ? [
+    [`afterglow-${version}-full.bin`, 'everything in one file for a new board. Write it to address 0x0. It erases saved settings.'],
+    [`afterglow-${version}.bin`, 'only the app, for updating. Write it to address 0x20000.'],
+    ['bootloader.bin', 'address 0x0'], ['partition-table.bin', 'address 0x8000'], ['ota_data_initial.bin', 'address 0xf000'],
+    ['SHA256SUMS', 'checksums of these files'],
+  ] : [];
+  document.getElementById('downloads').replaceChildren(...files.map(([name, use]) => {
+    const li = document.createElement('li'), a = document.createElement('a');
+    a.href = `${channel}/${name}`; a.download = name; a.textContent = name;
+    li.append(a, `: ${use}`);
+    return li;
+  }));
+}
+for (const input of document.querySelectorAll('[name=channel]')) {
+  input.onchange = show;
+  fetch(`${input.value}/manifest.json`, { cache: 'no-cache' }).then(r => r.json()).then(m => {
+    versions[input.value] = m.version;
+    input.nextElementSibling.querySelector('small').textContent = m.version;
+    show();
+  }).catch(() => {});
+}
+show();
+</script>
+</body>
+</html>
